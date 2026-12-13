@@ -12,7 +12,7 @@ import {
   AppreciateReflectionParams,
   ReportReflectionParams,
 } from "@workspace/api-zod";
-import { getSingleVerse } from "../lib/quran-api";
+import { getChapters, getSingleVerse } from "../lib/quran-api";
 import { checkCommunitySafety, validateOfficialDonationBundle } from "../lib/moderation";
 
 const router: IRouter = Router();
@@ -205,25 +205,53 @@ router.patch("/rooms/:code/state", async (req, res) => {
       return;
     }
 
-    const nextChapterId = bodyParsed.data.chapterId ?? existing.chapterId;
-    const nextVerseNumber = bodyParsed.data.verseNumber ?? existing.verseNumber;
-    const nextRakat = bodyParsed.data.rakat ?? existing.rakat;
-    const nextTotalRakats = bodyParsed.data.totalRakats ?? existing.totalRakats;
-    const nextPosture = bodyParsed.data.posture ?? existing.posture;
+    const data = bodyParsed.data;
+    const moving = data.chapterId !== undefined || data.verseNumber !== undefined;
+    const nextChapterId = data.chapterId ?? existing.chapterId;
+    const nextVerseNumber =
+      data.verseNumber ?? (data.chapterId !== undefined ? 1 : existing.verseNumber);
+
+    if (moving) {
+      const chapter = (await getChapters()).find((c) => c.id === nextChapterId);
+      if (!chapter || nextVerseNumber > chapter.versesCount) {
+        res.status(400).json({ error: "Ayah outside the selected chapter" });
+        return;
+      }
+    }
 
     const [updated] = await db
       .update(masjidRoomsTable)
       .set({
-        chapterId: nextChapterId,
-        verseNumber: nextVerseNumber,
-        verseKey: `${nextChapterId}:${nextVerseNumber}`,
-        rakat: Math.min(nextRakat, nextTotalRakats),
-        totalRakats: nextTotalRakats,
-        posture: nextPosture,
+        ...(moving
+          ? {
+              chapterId: nextChapterId,
+              verseNumber: nextVerseNumber,
+              verseKey: `${nextChapterId}:${nextVerseNumber}`,
+            }
+          : {}),
+        ...(data.posture !== undefined ? { posture: data.posture } : {}),
+        ...(data.totalRakats !== undefined ? { totalRakats: data.totalRakats } : {}),
+        ...(data.rakat !== undefined || data.totalRakats !== undefined
+          ? {
+              rakat: sql`least(${data.rakat ?? masjidRoomsTable.rakat}::integer, ${data.totalRakats ?? masjidRoomsTable.totalRakats}::integer)`,
+            }
+          : {}),
         updatedAt: new Date(),
       })
-      .where(eq(masjidRoomsTable.code, normalizedCode))
+      .where(
+        and(
+          eq(masjidRoomsTable.code, normalizedCode),
+          data.chapterId === undefined && moving
+            ? eq(masjidRoomsTable.chapterId, existing.chapterId)
+            : undefined,
+        ),
+      )
       .returning();
+
+    if (!updated) {
+      res.status(409).json({ error: "Room state changed; retry the update" });
+      return;
+    }
 
     res.json(serializeRoom(updated));
   } catch (err) {

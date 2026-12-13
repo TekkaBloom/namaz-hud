@@ -47,7 +47,16 @@ export default function Room() {
   const roomQ = useGetRoom(code, { query: { enabled: !!code, refetchInterval: 3000, queryKey: getGetRoomQueryKey(code) } });
   const reflections = useListReflections(code, { query: { enabled: !!code, refetchInterval: 6000, queryKey: getListReflectionsQueryKey(code) } });
   const chapters = useListChapters();
-  const update = useUpdateRoomState();
+  const update = useUpdateRoomState({
+    mutation: {
+      onSuccess: () => qc.invalidateQueries({ queryKey: getGetRoomQueryKey(code) }),
+      onError: () =>
+        toast({
+          title: "Sync failed",
+          description: "The congregation did not receive that change.",
+        }),
+    },
+  });
   const createRef = useCreateReflection();
   const ameen = useAppreciateReflection();
   const reportRef = useReportReflection();
@@ -85,14 +94,13 @@ export default function Room() {
       .catch(() => setQrDataUrl(null));
   }, [showQr, joinUrl]);
 
-  const send = (data: RoomStateUpdate) =>
-    update.mutate({ code, data }, {
-      onSuccess: () => qc.invalidateQueries({ queryKey: getGetRoomQueryKey(code) }),
-      onError: () => toast({ title: "Sync failed", description: "The congregation did not receive that change." }),
-    });
+  const send = (data: RoomStateUpdate) => {
+    if (update.isPending) return;
+    update.mutate({ code, data });
+  };
 
   if (roomQ.isLoading) return <Shell><div className="mx-auto max-w-6xl px-4 md:px-8 py-12 space-y-6"><div className="h-10 w-64 bg-muted rounded animate-pulse" /><div className="h-80 arch bg-muted/50 animate-pulse" /></div></Shell>;
-  if (roomQ.isError || !roomQ.data) return (
+  if (!roomQ.data) return (
     <Shell>
       <div className="mx-auto max-w-lg px-4 py-24 text-center">
         <p className="font-mono text-xs tracking-[0.3em] text-muted-foreground">{code}</p>
@@ -108,6 +116,7 @@ export default function Room() {
 
   const { room, currentVerse } = roomQ.data;
   const list = reflections.data ?? roomQ.data.reflections;
+  const lastVerse = chapters.data?.find((c) => c.id === room.chapterId)?.versesCount;
 
   const togglePrayerAudio = () => {
     const a = audioRef.current;
@@ -229,6 +238,11 @@ export default function Room() {
               <VerseDisplay verse={currentVerse} />
               {!currentVerse && <p className="text-center text-sm text-muted-foreground">Waiting for the imam to begin — ayah {room.verseKey}</p>}
               <p className="mt-8 text-center font-mono text-[10px] text-muted-foreground">synced {formatDistanceToNow(new Date(room.updatedAt), { addSuffix: true })}</p>
+              {roomQ.isError && (
+                <p className="mt-1 text-center font-mono text-[10px] text-accent" data-testid="text-room-sync-retrying">
+                  Live sync interrupted — retrying…
+                </p>
+              )}
             </section>
 
             <AnimatePresence>
@@ -236,29 +250,31 @@ export default function Room() {
                 <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                   <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5 space-y-4">
                     <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-primary">Leader sync {update.isPending && <span className="breathe inline-block ml-2">sending</span>}</div>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <Select value={String(room.chapterId)} onValueChange={(v) => send({ chapterId: Number(v), verseNumber: 1 })}>
-                        <SelectTrigger data-testid="select-leader-chapter" className="w-[200px] rounded-full"><SelectValue /></SelectTrigger>
-                        <SelectContent className="max-h-72">{chapters.data?.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.id}. {c.nameSimple}</SelectItem>)}</SelectContent>
-                      </Select>
-                      <button data-testid="button-leader-prev-verse" className={btn} disabled={room.verseNumber <= 1} onClick={() => send({ verseNumber: room.verseNumber - 1 })}><ChevronLeft className="h-4 w-4" /></button>
-                      <span className="font-mono text-sm">Ayah {room.verseNumber}</span>
-                      <button data-testid="button-leader-next-verse" className={btn} onClick={() => send({ verseNumber: room.verseNumber + 1 })}><ChevronRight className="h-4 w-4" /></button>
-                    </div>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <button data-testid="button-leader-prev-rakat" className={btn} disabled={room.rakat <= 1} onClick={() => send({ rakat: room.rakat - 1, posture: "qiyam" })}>Rakat −</button>
-                      <span className="font-mono text-sm">{room.rakat} / {room.totalRakats}</span>
-                      <button data-testid="button-leader-next-rakat" className={btn} disabled={room.rakat >= room.totalRakats} onClick={() => send({ rakat: room.rakat + 1, posture: "qiyam" })}>Rakat +</button>
-                      <button data-testid="button-leader-toggle-total" className={btn} onClick={() => send({ totalRakats: room.totalRakats === 8 ? 20 : 8 })}>Switch to {room.totalRakats === 8 ? 20 : 8}</button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {POSTURE_ORDER.map((p: PrayerPosture) => (
-                        <button key={p} data-testid={`button-posture-${p}`} onClick={() => send({ posture: p })}
-                          className={`rounded-full px-3 py-1.5 text-xs transition-colors duration-500 ${room.posture === p ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}>
-                          {POSTURES[p].label}
-                        </button>
-                      ))}
-                    </div>
+                    <fieldset disabled={update.isPending} className="m-0 min-w-0 space-y-4 border-0 p-0">
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <Select disabled={update.isPending} value={String(room.chapterId)} onValueChange={(v) => send({ chapterId: Number(v), verseNumber: 1 })}>
+                          <SelectTrigger data-testid="select-leader-chapter" className="w-[200px] rounded-full"><SelectValue /></SelectTrigger>
+                          <SelectContent className="max-h-72">{chapters.data?.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.id}. {c.nameSimple}</SelectItem>)}</SelectContent>
+                        </Select>
+                        <button data-testid="button-leader-prev-verse" className={btn} disabled={room.verseNumber <= 1} onClick={() => send({ verseNumber: room.verseNumber - 1 })}><ChevronLeft className="h-4 w-4" /></button>
+                        <span className="font-mono text-sm">Ayah {room.verseNumber}</span>
+                        <button data-testid="button-leader-next-verse" className={btn} disabled={!lastVerse || room.verseNumber >= lastVerse} onClick={() => send({ verseNumber: room.verseNumber + 1 })}><ChevronRight className="h-4 w-4" /></button>
+                      </div>
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <button data-testid="button-leader-prev-rakat" className={btn} disabled={room.rakat <= 1} onClick={() => send({ rakat: room.rakat - 1, posture: "qiyam" })}>Rakat −</button>
+                        <span className="font-mono text-sm">{room.rakat} / {room.totalRakats}</span>
+                        <button data-testid="button-leader-next-rakat" className={btn} disabled={room.rakat >= room.totalRakats} onClick={() => send({ rakat: room.rakat + 1, posture: "qiyam" })}>Rakat +</button>
+                        <button data-testid="button-leader-toggle-total" className={btn} onClick={() => send({ totalRakats: room.totalRakats === 8 ? 20 : 8 })}>Switch to {room.totalRakats === 8 ? 20 : 8}</button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {POSTURE_ORDER.map((p: PrayerPosture) => (
+                          <button key={p} data-testid={`button-posture-${p}`} onClick={() => send({ posture: p })}
+                            className={`rounded-full px-3 py-1.5 text-xs transition-colors duration-500 ${room.posture === p ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}>
+                            {POSTURES[p].label}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
                   </div>
                 </motion.section>
               )}
