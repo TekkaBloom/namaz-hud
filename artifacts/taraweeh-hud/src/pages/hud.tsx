@@ -107,14 +107,15 @@ export default function Hud() {
     const v = new URLSearchParams(search).get("verse");
     if (v && /^\d+:\d+$/.test(v)) {
       const [c, n] = v.split(":").map(Number);
-      return { c, n };
+      if (Number.isInteger(c) && c >= 1 && c <= 114 && Number.isSafeInteger(n) && n > 0) {
+        return { c, n };
+      }
     }
     return { c: 1, n: 1 };
   }, [search]);
 
   const [chapterId, setChapterId] = useState(initial.c);
-  const [index, setIndex] = useState(initial.n - 1);
-  const pendingVerse = useRef<number | null>(initial.n);
+  const [requestedIndex, setIndex] = useState(initial.n - 1);
 
   const [langCode, setLangCode] = useState(() => localStorage.getItem("noor-lang") ?? "en");
   const [prayerType, setPrayerType] = useState<PrayerType>(
@@ -206,26 +207,25 @@ export default function Hud() {
   const match = useMatchRecitation();
   const createBookmark = useCreateBookmark();
 
-  useEffect(() => {
-    if (verses && pendingVerse.current != null) {
-      setIndex(Math.min(Math.max(pendingVerse.current - 1, 0), verses.length - 1));
-      pendingVerse.current = null;
-    }
-  }, [verses]);
-
+  const index = verses?.length ? Math.min(requestedIndex, verses.length - 1) : requestedIndex;
   const verse = verses?.[index];
   const next = verses?.[index + 1];
 
-  const goTo = useCallback(
-    (c: number, n: number) => {
-      if (c === chapterId) setIndex(n - 1);
-      else {
-        pendingVerse.current = n;
-        setChapterId(c);
-      }
-    },
-    [chapterId],
-  );
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const goTo = useCallback((c: number, n: number) => {
+    setChapterId(c);
+    setIndex(Math.max(0, n - 1));
+  }, []);
+
+  function stopDemo() {
+    setDemo(null);
+    audioRef.current?.pause();
+  }
+
+  const navigateVerse = (c: number, n: number) => {
+    stopDemo();
+    goTo(c, n);
+  };
 
   // Prayer steps driven by PrayerType + Madhhab + Rakat
   const steps = useMemo(
@@ -278,52 +278,46 @@ export default function Hud() {
   };
 
   // Demo audio
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const advanceDemo = useCallback(() => {
-    setIndex((i) => {
-      if (!demo || !verses) return i;
-      const nextNum = i + 2;
-      if (nextNum > demo.toVerse || nextNum > verses.length) {
-        setDemo(null);
-        return i;
-      }
-      return i + 1;
-    });
-  }, [demo, verses]);
-  const advanceRef = useRef(advanceDemo);
-  advanceRef.current = advanceDemo;
-
   useEffect(() => {
-    if (!demo || !verse || verse.chapterId !== demo.chapterId) return;
+    if (!demo || !verse || verse.chapterId !== demo.chapterId || !verses) return;
     const a = audioRef.current;
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    if (a && verse.audioUrl) {
-      a.src = verse.audioUrl;
-      a.play().catch(() => {
-        timerRef.current = window.setTimeout(() => advanceRef.current(), 7000);
-      });
-    } else {
-      timerRef.current = window.setTimeout(() => advanceRef.current(), 7000);
-    }
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+    let cancelled = false;
+    let timer: number | undefined;
+    const advance = () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (verse.verseNumber >= demo.toVerse || index >= verses.length - 1) setDemo(null);
+      else setIndex(index + 1);
     };
-  }, [demo, verse]);
+    const fallback = () => {
+      if (!cancelled && timer === undefined) timer = window.setTimeout(advance, 7000);
+    };
+    if (a && verse.audioUrl) {
+      a.onended = advance;
+      a.onerror = fallback;
+      a.src = verse.audioUrl;
+      a.play().catch(fallback);
+    } else fallback();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (a) {
+        a.onended = null;
+        a.onerror = null;
+        a.pause();
+      }
+    };
+  }, [demo, verse, verses, index]);
 
   const startDemo = (p: DemoPreset) => {
     stopListening();
     setDemo(p);
     setPrayerType("taraweeh");
     setTotal(p.recommendedRakat === 20 ? 20 : 8);
-    resetPrayer();
+    setRakat(1);
+    setStepIndex(0);
     goTo(p.chapterId, p.fromVerse);
     setSettingsOpen(false);
-  };
-  const stopDemo = () => {
-    setDemo(null);
-    audioRef.current?.pause();
-    if (timerRef.current) window.clearTimeout(timerRef.current);
   };
 
   // Microphone
@@ -476,7 +470,7 @@ export default function Hud() {
 
   return (
     <Shell hideChrome={mosque}>
-      <audio ref={audioRef} onEnded={() => advanceRef.current()} data-testid="audio-demo" />
+      <audio ref={audioRef} data-testid="audio-demo" />
 
       {/* Main spatial HUD canvas: open upper view, simplified HUD writing anchored centre-bottom */}
       <div
@@ -568,7 +562,7 @@ export default function Hud() {
                       <button
                         key={`${cid}-${idx}`}
                         type="button"
-                        onClick={() => goTo(cid, 1)}
+                        onClick={() => navigateVerse(cid, 1)}
                         className={`rounded-full px-2 py-0.5 transition-colors ${
                           isCurrent
                             ? "bg-primary text-primary-foreground font-semibold"
@@ -622,8 +616,8 @@ export default function Hud() {
             <div className="mt-6 flex items-center justify-center gap-2.5">
               <button
                 data-testid="button-prev-verse"
-                disabled={index <= 0}
-                onClick={() => setIndex(index - 1)}
+                disabled={!verse || index <= 0}
+                onClick={() => navigateVerse(chapterId, index)}
                 className={pillBtn}
                 aria-label="Previous ayah"
               >
@@ -640,7 +634,7 @@ export default function Hud() {
               <button
                 data-testid="button-next-verse"
                 disabled={!verses || index >= verses.length - 1}
-                onClick={() => setIndex(index + 1)}
+                onClick={() => navigateVerse(chapterId, index + 2)}
                 className={pillBtn}
                 aria-label="Next ayah"
               >
@@ -841,7 +835,7 @@ export default function Hud() {
                           <button
                             type="button"
                             onClick={() => {
-                              goTo(cid, 1);
+                              navigateVerse(cid, 1);
                               setSettingsOpen(false);
                             }}
                             className="text-left hover:text-primary truncate"
@@ -963,11 +957,7 @@ export default function Hud() {
               <div className="grid grid-cols-[1fr_92px] gap-2">
                 <Select
                   value={String(chapterId)}
-                  onValueChange={(v) => {
-                    stopDemo();
-                    pendingVerse.current = 1;
-                    setChapterId(Number(v));
-                  }}
+                  onValueChange={(v) => navigateVerse(Number(v), 1)}
                 >
                   <SelectTrigger data-testid="select-chapter" className="rounded-xl bg-background/60">
                     <SelectValue placeholder="Choose surah" />
@@ -982,7 +972,7 @@ export default function Hud() {
                 </Select>
 
                 {verses && (
-                  <Select value={String(index + 1)} onValueChange={(v) => setIndex(Number(v) - 1)}>
+                  <Select value={String(index + 1)} onValueChange={(v) => navigateVerse(chapterId, Number(v))}>
                     <SelectTrigger data-testid="select-verse" className="rounded-xl bg-background/60">
                       <SelectValue />
                     </SelectTrigger>
