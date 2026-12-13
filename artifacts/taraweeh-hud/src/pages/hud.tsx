@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearch } from "wouter";
 import {
-  useListChapters,
-  useGetChapterVersesByTranslation,
-  getGetChapterVersesByTranslationQueryKey,
-  useListTranslationOptions,
   useListDemoPresets,
   useMatchRecitation,
   useCreateBookmark,
@@ -47,6 +43,7 @@ import {
   type PrayerType,
 } from "@/lib/prayer";
 import { useToast } from "@/hooks/use-toast";
+import { useOfflineQuran } from "@/hooks/use-offline-quran";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useScreenAwake } from "@/hooks/use-screen-awake";
 
@@ -181,15 +178,9 @@ export default function Hud() {
   const [transcript, setTranscript] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
 
-  const chapters = useListChapters();
-  const translationsQ = useListTranslationOptions();
+  const quran = useOfflineQuran(chapterId, langCode);
+  const { chapters, translations, verses, selectedTranslation } = quran;
   const presets = useListDemoPresets();
-
-  const selectedTranslation = useMemo(
-    () => translationsQ.data?.find((t) => t.code === langCode) ?? translationsQ.data?.[0] ?? null,
-    [translationsQ.data, langCode],
-  );
-  const translationId = selectedTranslation?.quranFoundationId ?? 20;
 
   useEffect(() => {
     localStorage.setItem("noor-lang", langCode);
@@ -218,13 +209,6 @@ export default function Hud() {
 
   const activeSurface = HUD_SURFACES.find((s) => s.value === hudSurface) ?? HUD_SURFACES[0];
 
-  const versesQ = useGetChapterVersesByTranslation(chapterId, translationId, {
-    query: {
-      enabled: !!chapterId && !!translationId,
-      queryKey: getGetChapterVersesByTranslationQueryKey(chapterId, translationId),
-    },
-  });
-  const verses = versesQ.data;
   const match = useMatchRecitation();
   const createBookmark = useCreateBookmark();
 
@@ -572,6 +556,8 @@ export default function Hud() {
 
   const pillBtn =
     "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-2.5 sm:px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
+  const missingOfflineText = quran.failed && quran.offline && !verses;
+  const quranBusy = !quran.failed && (!chapters || !translations || !verses);
   const screenAwakeStatus = !screenAwake.supported
     ? "Unsupported"
     : !screenAwake.enabled
@@ -678,7 +664,7 @@ export default function Hud() {
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px]" data-testid="solo-playlist-bar">
                   <span className="text-muted-foreground">Solo Playlist:</span>
                   {playlistIds.map((cid, idx) => {
-                    const ch = chapters.data?.find((c) => c.id === cid);
+                    const ch = chapters?.find((c) => c.id === cid);
                     const isCurrent = cid === chapterId;
                     return (
                       <button
@@ -713,12 +699,40 @@ export default function Hud() {
                 : activeSurface.archClass
             }`}
           >
-            {versesQ.isError ? (
+            {!!verses?.length && quran.saved && (quran.offline || quran.fromCache) && (
+              <div
+                role="status"
+                data-testid="offline-status"
+                className="mb-3 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-accent"
+              >
+                {quran.offline ? "Offline · Saved text" : "Showing saved text"}
+              </div>
+            )}
+            {quran.failed && !verses ? (
               <div className="text-center py-10">
-                <p className="font-display text-lg">The verses did not arrive.</p>
+                <p className="font-display text-lg">
+                  {missingOfflineText
+                    ? "This translation of the surah isn’t saved on this device. Open a saved surah in Settings or reconnect."
+                    : "The verses did not arrive."}
+                </p>
+                {missingOfflineText && quran.savedChapters.length > 0 && (
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground">Saved surahs:</span>
+                    {quran.savedChapters.slice(0, 8).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => navigateVerse(id, 1)}
+                        className="rounded-full border border-border px-2 py-0.5 hover:border-primary/60 hover:text-primary"
+                      >
+                        {id}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button
                   data-testid="button-retry-verses"
-                  onClick={() => versesQ.refetch()}
+                  onClick={() => quran.retry()}
                   className={`${pillBtn} mt-4`}
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Try again
@@ -976,7 +990,7 @@ export default function Hud() {
                   {/* Active playlist items */}
                   <div className="space-y-1">
                     {playlistIds.map((cid, idx) => {
-                      const ch = chapters.data?.find((c) => c.id === cid);
+                      const ch = chapters?.find((c) => c.id === cid);
                       return (
                         <div
                           key={`${cid}-${idx}`}
@@ -1070,7 +1084,7 @@ export default function Hud() {
               </div>
 
               {/* Translation Language */}
-              {translationsQ.data && (
+              {translations && (
                 <div>
                   <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-muted-foreground mb-1.5">
                     <Languages className="h-3.5 w-3.5 text-primary" /> Translation Language
@@ -1080,7 +1094,7 @@ export default function Hud() {
                       <SelectValue placeholder="Language" />
                     </SelectTrigger>
                     <SelectContent className="max-h-72">
-                      {translationsQ.data.map((t) => (
+                      {translations.map((t) => (
                         <SelectItem key={t.code} value={t.code}>
                           {t.label} ({t.nativeLabel})
                         </SelectItem>
@@ -1105,6 +1119,22 @@ export default function Hud() {
                 </div>
               )}
 
+              {/* Offline reading availability */}
+              <div data-testid="offline-availability" className="rounded-xl border border-border/70 bg-background/40 px-3 py-2">
+                <p className="text-xs font-medium text-foreground/85">
+                  {quranBusy
+                    ? "Checking saved Quran text…"
+                    : quran.saved
+                      ? "Saved for offline reading"
+                      : verses
+                        ? "Offline saving is unavailable or storage is full on this device."
+                        : "No saved copy of this surah is currently available."}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Opened surahs are stored by translation on this device. Audio, rooms, and live features require internet.
+                </p>
+              </div>
+
               {/* Surah & Ayah */}
               <div className="grid grid-cols-[1fr_92px] gap-2">
                 <Select
@@ -1115,9 +1145,9 @@ export default function Hud() {
                     <SelectValue placeholder="Choose surah" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {chapters.data?.map((c) => (
+                    {chapters?.map((c) => (
                       <SelectItem key={c.id} value={String(c.id)}>
-                        {c.id}. {c.nameSimple}
+                        {c.id}. {c.nameSimple}{quran.savedChapters.includes(c.id) ? " · Saved" : ""}
                       </SelectItem>
                     ))}
                   </SelectContent>
