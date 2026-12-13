@@ -40,6 +40,10 @@ const btn = "inline-flex items-center justify-center gap-2 rounded-full border b
 
 export default function Room() {
   const { code = "" } = useParams<{ code: string }>();
+  return <RoomContent key={code} code={code} />;
+}
+
+function RoomContent({ code }: { code: string }) {
   const search = useSearch();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -75,8 +79,28 @@ export default function Room() {
   const [paygoodCheckoutUrl, setPaygoodCheckoutUrl] = useState<string | null>(null);
   const [paygoodInvoiceNumber, setPaygoodInvoiceNumber] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrl = roomQ.data?.currentVerse?.audioUrl;
+  const verseKey = roomQ.data?.room.verseKey;
+  const sharing = roomQ.data?.room.audioSharingEnabled;
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a || !audioEnabled || !sharing || !audioUrl) return;
+    let active = true;
+    a.src = audioUrl;
+    a.play().catch(() => {
+      if (active) {
+        setAudioEnabled(false);
+        toast({ title: "Tap again to allow audio playback" });
+      }
+    });
+    return () => {
+      active = false;
+      a.pause();
+    };
+  }, [audioEnabled, sharing, audioUrl, verseKey, toast]);
 
   const joinUrl =
     typeof window !== "undefined"
@@ -119,20 +143,15 @@ export default function Room() {
   const lastVerse = chapters.data?.find((c) => c.id === room.chapterId)?.versesCount;
 
   const togglePrayerAudio = () => {
-    const a = audioRef.current;
-    if (!a || !currentVerse?.audioUrl) {
+    if (audioEnabled) {
+      setAudioEnabled(false);
+      return;
+    }
+    if (!audioUrl) {
       toast({ title: "Prayer audio unavailable for this ayah" });
       return;
     }
-    if (audioPlaying) {
-      a.pause();
-      setAudioPlaying(false);
-    } else {
-      a.src = currentVerse.audioUrl;
-      a.play()
-        .then(() => setAudioPlaying(true))
-        .catch(() => toast({ title: "Tap again to allow audio playback" }));
-    }
+    setAudioEnabled(true);
   };
 
   const sharePrayerAudio = async () => {
@@ -175,7 +194,7 @@ export default function Room() {
 
   return (
     <Shell>
-      <audio ref={audioRef} onEnded={() => setAudioPlaying(false)} />
+      <audio ref={audioRef} />
       <div className="mx-auto max-w-6xl px-4 md:px-8 py-8">
         <div className="flex flex-wrap items-center gap-3 mb-6">
           <Link href="/rooms" data-testid="link-rooms" className="text-muted-foreground hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
@@ -196,11 +215,11 @@ export default function Room() {
                 <button
                   data-testid="button-prayer-audio"
                   onClick={togglePrayerAudio}
-                  className={`${btn} ${audioPlaying ? "border-accent text-accent" : ""}`}
+                  className={`${btn} ${audioEnabled ? "border-accent text-accent" : ""}`}
                   title="Listen to synced Quran prayer recitation audio only"
                 >
-                  {audioPlaying ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                  {audioPlaying ? "Mute Audio" : "Prayer Audio"}
+                  {audioEnabled ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {audioEnabled ? "Mute Audio" : "Prayer Audio"}
                 </button>
                 <button
                   data-testid="button-share-audio"
