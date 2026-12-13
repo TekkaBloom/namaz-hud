@@ -17,8 +17,8 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  EyeOff,
+  Maximize,
+  Minimize,
   Languages,
   ListMusic,
   Mic,
@@ -169,6 +169,8 @@ export default function Hud() {
 
   const [mosque, setMosque] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const immersiveFullscreen = useRef(false);
+  const wantsFullscreen = useRef(false);
   const [total, setTotal] = useState(() => PRAYER_TYPES[prayerType]?.defaultRakats ?? 8);
   const [rakat, setRakat] = useState(1);
   const [stepIndex, setStepIndex] = useState(0);
@@ -258,6 +260,79 @@ export default function Hud() {
   const activeStep = steps[Math.min(stepIndex, steps.length - 1)];
   const madhhabInfo = MADHHABS[madhhab];
   const prayerInfo = PRAYER_TYPES[prayerType];
+
+  const exitImmersive = useCallback(() => {
+    wantsFullscreen.current = false;
+    setMosque(false);
+    if (immersiveFullscreen.current) {
+      immersiveFullscreen.current = false;
+      if (document.fullscreenElement === document.documentElement) {
+        void document.exitFullscreen?.().catch(() => {
+          // Browser fullscreen exit is only a progressive enhancement.
+        });
+      }
+    }
+  }, []);
+
+  const enterImmersive = () => {
+    setSettingsOpen(false);
+    setMosque(true);
+    wantsFullscreen.current = true;
+    if (document.fullscreenElement) return;
+    try {
+      const request = document.documentElement.requestFullscreen?.();
+      if (request) {
+        void request
+          .then(() => {
+            if (document.fullscreenElement !== document.documentElement) return;
+            if (!wantsFullscreen.current) {
+              void document.exitFullscreen?.().catch(() => {
+                // Ignore stale fullscreen cleanup failure.
+              });
+              return;
+            }
+            immersiveFullscreen.current = true;
+          })
+          .catch(() => {
+            // Immersive CSS mode still works when browser fullscreen is unavailable.
+          });
+      }
+    } catch {
+      // Immersive CSS mode still works when browser fullscreen is unavailable.
+    }
+  };
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const element = document.fullscreenElement;
+      if (!element) {
+        wantsFullscreen.current = false;
+        if (immersiveFullscreen.current) {
+          immersiveFullscreen.current = false;
+          setMosque(false);
+        }
+        return;
+      }
+      if (immersiveFullscreen.current && element !== document.documentElement) {
+        wantsFullscreen.current = false;
+        immersiveFullscreen.current = false;
+        setMosque(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      wantsFullscreen.current = false;
+      if (immersiveFullscreen.current) {
+        immersiveFullscreen.current = false;
+        if (document.fullscreenElement === document.documentElement) {
+          void document.exitFullscreen?.().catch(() => {
+            // Browser fullscreen exit is only a progressive enhancement.
+          });
+        }
+      }
+    };
+  }, []);
 
   const handlePrayerTypeChange = (nextType: PrayerType) => {
     setPrayerType(nextType);
@@ -1100,80 +1175,89 @@ export default function Hud() {
 
         {/* Always-accessible compact corner dock pills */}
         <div className="flex items-center gap-1.5">
-          <button
-            data-testid="button-quick-demo"
-            onClick={() => {
-              if (demo) {
-                stopDemo();
-              } else if (presets.data && presets.data.length > 0) {
-                startDemo(presets.data[0]);
-              }
-            }}
-            disabled={!demo && !presets.data?.length}
-            className={`${pillBtn} ${demo ? "border-accent text-accent bg-accent/10" : "border-primary/40 text-primary"}`}
-            title={demo ? "Stop recitation demo" : "Start 1-tap live recitation demo"}
-          >
-            {demo ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-accent breathe" />
-                <Square className="h-3 w-3" />
-                <span>Stop Demo</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" />
-                <span>Demo</span>
-              </>
-            )}
-          </button>
+          {(!mosque || demo) && (
+            <button
+              data-testid="button-quick-demo"
+              onClick={() => {
+                if (demo) {
+                  stopDemo();
+                } else if (presets.data && presets.data.length > 0) {
+                  startDemo(presets.data[0]);
+                }
+              }}
+              disabled={!demo && !presets.data?.length}
+              className={`${pillBtn} ${demo ? "border-accent text-accent bg-accent/10" : "border-primary/40 text-primary"}`}
+              title={demo ? "Stop recitation demo" : "Start 1-tap live recitation demo"}
+            >
+              {demo ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-accent breathe" />
+                  <Square className="h-3 w-3" />
+                  <span>Stop Demo</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Demo</span>
+                </>
+              )}
+            </button>
+          )}
 
-          <button
-            data-testid="button-mic"
-            onClick={listening ? stopListening : startListening}
-            className={`${pillBtn} ${listening ? "border-accent text-accent" : ""}`}
-            title="Live Arabic listening"
-          >
-            {listening ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-accent breathe" />
-                <MicOff className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Stop</span>
-              </>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Listen</span>
-              </>
-            )}
-          </button>
+          {(!mosque || listening) && (
+            <button
+              data-testid="button-mic"
+              onClick={listening ? stopListening : startListening}
+              className={`${pillBtn} ${listening ? "border-accent text-accent" : ""}`}
+              title="Live Arabic listening"
+              aria-label={listening ? "Stop listening" : "Listen"}
+            >
+              {listening ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-accent breathe" />
+                  <MicOff className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Stop</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Listen</span>
+                </>
+              )}
+            </button>
+          )}
 
           <button
             data-testid="button-mosque-mode"
-            onClick={() => setMosque(!mosque)}
+            onClick={mosque ? exitImmersive : enterImmersive}
             className={pillBtn}
-            title="Toggle Mosque Mode"
+            title={mosque ? "Exit immersive mode" : "Enter immersive mode"}
+            aria-label={mosque ? "Exit immersive mode" : "Enter immersive mode"}
+            aria-pressed={mosque}
           >
             {mosque ? (
               <>
-                <Eye className="h-3.5 w-3.5" />
+                <Minimize className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Exit</span>
               </>
             ) : (
               <>
-                <EyeOff className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Mosque</span>
+                <Maximize className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Immersive</span>
               </>
             )}
           </button>
 
-          <button
-            data-testid="button-open-settings"
-            onClick={() => setSettingsOpen(!settingsOpen)}
-            className={`${pillBtn} ${settingsOpen ? "border-primary text-primary bg-primary/15" : "border-primary/40 text-primary"}`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>Settings</span>
-          </button>
+          {!mosque && (
+            <button
+              data-testid="button-open-settings"
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`${pillBtn} ${settingsOpen ? "border-primary text-primary bg-primary/15" : "border-primary/40 text-primary"}`}
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              <span>Settings</span>
+            </button>
+          )}
         </div>
       </div>
     </Shell>
