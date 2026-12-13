@@ -2,7 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { ensureSeedData } from "./lib/seed";
 
-const rawPort = process.env["PORT"];
+const rawPort = process.env["PORT"] ?? (process.env.NODE_ENV === "development" ? "8080" : undefined);
 
 if (!rawPort) {
   throw new Error(
