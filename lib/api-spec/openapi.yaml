@@ -1,0 +1,999 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Taraweeh Live HUD API powered by Quran Foundation Content API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: quran
+    description: Quran Foundation Content API & live recitation matching
+  - name: rooms
+    description: Masjid Live Rooms & synced Taraweeh sessions
+  - name: reflections
+    description: Community verse reflections
+  - name: bookmarks
+    description: Saved Taraweeh ayahs
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /quran/api-status:
+    get:
+      operationId: getQuranApiStatus
+      tags: [quran]
+      summary: Quran Foundation Content API status and attribution
+      responses:
+        "200":
+          description: API status details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuranApiStatus"
+
+  /quran/chapters:
+    get:
+      operationId: listChapters
+      tags: [quran]
+      summary: List all 114 Quran chapters from Quran Foundation Content API
+      responses:
+        "200":
+          description: List of chapters
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QuranChapter"
+
+  /quran/chapters/{chapterId}/verses:
+    get:
+      operationId: getChapterVerses
+      tags: [quran]
+      summary: Get verses for a chapter with scholar-verified Arabic, translation, and audio
+      parameters:
+        - name: chapterId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 114
+      responses:
+        "200":
+          description: Verses in the requested chapter
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QuranVerse"
+        "400":
+          description: Invalid chapter ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /quran/translations:
+    get:
+      operationId: listTranslationOptions
+      tags: [quran]
+      summary: List supported Taraweeh HUD translation languages backed by Quran Foundation Content API
+      responses:
+        "200":
+          description: Supported translation language options
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TranslationOption"
+
+  /quran/chapters/{chapterId}/translations/{translationId}:
+    get:
+      operationId: getChapterVersesByTranslation
+      tags: [quran]
+      summary: Get verses for a chapter in a specific Quran Foundation translation
+      parameters:
+        - name: chapterId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 114
+        - name: translationId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Verses in the requested chapter and translation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QuranVerse"
+        "400":
+          description: Invalid chapter or translation ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /quran/presets:
+    get:
+      operationId: listDemoPresets
+      tags: [quran]
+      summary: List curated Taraweeh recitation demo presets with real Quran Foundation verses and audio
+      responses:
+        "200":
+          description: Curated Taraweeh demo presets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DemoPreset"
+
+  /quran/match:
+    post:
+      operationId: matchRecitation
+      tags: [quran]
+      summary: Fuzzy-match an Arabic speech transcript chunk against Quran Foundation verses
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecitationMatchInput"
+      responses:
+        "200":
+          description: Best matched Quran verse
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecitationMatchResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /rooms:
+    get:
+      operationId: listRooms
+      tags: [rooms]
+      summary: List active Masjid Live Rooms
+      responses:
+        "200":
+          description: Active rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MasjidRoom"
+    post:
+      operationId: createRoom
+      tags: [rooms]
+      summary: Create a new Masjid Live Room
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomInput"
+      responses:
+        "201":
+          description: Room created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MasjidRoom"
+        "400":
+          description: Invalid room input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /rooms/{code}:
+    get:
+      operationId: getRoom
+      tags: [rooms]
+      summary: Get live state of a Masjid Room by its join code
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Room detail with current verse and reflections
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MasjidRoomDetail"
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /rooms/{code}/state:
+    patch:
+      operationId: updateRoomState
+      tags: [rooms]
+      summary: Update active verse, rakat, or prayer posture for a Masjid Live Room
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomStateUpdate"
+      responses:
+        "200":
+          description: Updated room state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MasjidRoom"
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /rooms/{code}/reflections:
+    get:
+      operationId: listReflections
+      tags: [reflections]
+      summary: List reflections shared in a Masjid Live Room
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of reflections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Reflection"
+    post:
+      operationId: createReflection
+      tags: [reflections]
+      summary: Post a verse reflection to a Masjid Live Room
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReflectionInput"
+      responses:
+        "201":
+          description: Reflection created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reflection"
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reflections/{id}/ameen:
+    post:
+      operationId: appreciateReflection
+      tags: [reflections]
+      summary: Increment Ameen count on a shared reflection
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated reflection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reflection"
+        "404":
+          description: Reflection not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /reflections/{id}/report:
+    post:
+      operationId: reportReflection
+      tags: [reflections]
+      summary: Flag and hide an inappropriate reflection to protect the community
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reflection flagged and removed from public view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "404":
+          description: Reflection not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /bookmarks:
+    get:
+      operationId: listBookmarks
+      tags: [bookmarks]
+      summary: List saved Taraweeh ayahs
+      responses:
+        "200":
+          description: Saved bookmarks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Bookmark"
+    post:
+      operationId: createBookmark
+      tags: [bookmarks]
+      summary: Save an ayah heard during Taraweeh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookmarkInput"
+      responses:
+        "201":
+          description: Bookmark created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Bookmark"
+        "400":
+          description: Invalid bookmark input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /bookmarks/{id}:
+    delete:
+      operationId: deleteBookmark
+      tags: [bookmarks]
+      summary: Remove a saved ayah
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Bookmark not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /paygood/status:
+    get:
+      operationId: getPaygoodStatus
+      tags: [donations]
+      summary: Check whether PayGood API credentials are configured
+      responses:
+        "200":
+          description: PayGood configuration status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaygoodStatus"
+
+  /rooms/{code}/donations/paygood:
+    post:
+      operationId: createPaygoodDonation
+      tags: [donations]
+      summary: Create a PayGood hosted checkout invoice for an officially registered masjid
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaygoodDonationInput"
+      responses:
+        "201":
+          description: PayGood hosted checkout invoice created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaygoodDonationResponse"
+        "400":
+          description: Masjid not officially registered or invalid donation amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: PayGood API credentials not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    QuranApiStatus:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        provider:
+          type: string
+        authMode:
+          type: string
+          enum: [oauth2, public-v4]
+        translationSource:
+          type: string
+        reciter:
+          type: string
+      required:
+        - connected
+        - provider
+        - authMode
+        - translationSource
+        - reciter
+
+    QuranChapter:
+      type: object
+      properties:
+        id:
+          type: integer
+        nameSimple:
+          type: string
+        nameArabic:
+          type: string
+        translatedName:
+          type: string
+        versesCount:
+          type: integer
+        revelationPlace:
+          type: string
+      required:
+        - id
+        - nameSimple
+        - nameArabic
+        - translatedName
+        - versesCount
+        - revelationPlace
+
+    TranslationOption:
+      type: object
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        nativeLabel:
+          type: string
+        quranFoundationId:
+          type: integer
+        sourceName:
+          type: string
+        rtl:
+          type: boolean
+        isRegionalFallback:
+          type: boolean
+        fallbackNote:
+          type: ["string", "null"]
+      required:
+        - code
+        - label
+        - nativeLabel
+        - quranFoundationId
+        - sourceName
+        - rtl
+        - isRegionalFallback
+        - fallbackNote
+
+    QuranVerse:
+      type: object
+      properties:
+        id:
+          type: integer
+        verseKey:
+          type: string
+        chapterId:
+          type: integer
+        chapterName:
+          type: string
+        chapterNameArabic:
+          type: string
+        verseNumber:
+          type: integer
+        juzNumber:
+          type: integer
+        textUthmani:
+          type: string
+        textSimple:
+          type: string
+        transliteration:
+          type: ["string", "null"]
+        translation:
+          type: string
+        theme:
+          type: string
+        audioUrl:
+          type: ["string", "null"]
+      required:
+        - id
+        - verseKey
+        - chapterId
+        - chapterName
+        - chapterNameArabic
+        - verseNumber
+        - juzNumber
+        - textUthmani
+        - textSimple
+        - transliteration
+        - translation
+        - theme
+        - audioUrl
+
+    DemoPreset:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        chapterId:
+          type: integer
+        fromVerse:
+          type: integer
+        toVerse:
+          type: integer
+        recommendedRakat:
+          type: integer
+        themeSummary:
+          type: string
+      required:
+        - id
+        - title
+        - subtitle
+        - chapterId
+        - fromVerse
+        - toVerse
+        - recommendedRakat
+        - themeSummary
+
+    RecitationMatchInput:
+      type: object
+      properties:
+        transcript:
+          type: string
+          minLength: 1
+        currentChapterId:
+          type: ["integer", "null"]
+        currentVerseNumber:
+          type: ["integer", "null"]
+      required:
+        - transcript
+
+    RecitationMatchResult:
+      type: object
+      properties:
+        matched:
+          type: boolean
+        confidence:
+          type: number
+        normalizedQuery:
+          type: string
+        verse:
+          oneOf:
+            - $ref: "#/components/schemas/QuranVerse"
+            - type: "null"
+        nextVerse:
+          oneOf:
+            - $ref: "#/components/schemas/QuranVerse"
+            - type: "null"
+      required:
+        - matched
+        - confidence
+        - normalizedQuery
+        - verse
+        - nextVerse
+
+    PrayerPosture:
+      type: string
+      enum: [qiyam, ruku, itidal, sujud, jalsa, tashahhud, taslim]
+
+    MasjidRoom:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        masjidLocation:
+          type: string
+        country:
+          type: string
+        imamName:
+          type: string
+        officialDonationUrl:
+          type: ["string", "null"]
+        charityAuthority:
+          type: ["string", "null"]
+        charityRegistrationNumber:
+          type: ["string", "null"]
+        officialRegistryUrl:
+          type: ["string", "null"]
+        audioSharingEnabled:
+          type: boolean
+        chapterId:
+          type: integer
+        verseNumber:
+          type: integer
+        verseKey:
+          type: string
+        rakat:
+          type: integer
+        totalRakats:
+          type: integer
+        posture:
+          $ref: "#/components/schemas/PrayerPosture"
+        activeListeners:
+          type: integer
+        updatedAt:
+          type: string
+      required:
+        - id
+        - code
+        - name
+        - masjidLocation
+        - country
+        - imamName
+        - officialDonationUrl
+        - charityAuthority
+        - charityRegistrationNumber
+        - officialRegistryUrl
+        - audioSharingEnabled
+        - chapterId
+        - verseNumber
+        - verseKey
+        - rakat
+        - totalRakats
+        - posture
+        - activeListeners
+        - updatedAt
+
+    MasjidRoomDetail:
+      type: object
+      properties:
+        room:
+          $ref: "#/components/schemas/MasjidRoom"
+        currentVerse:
+          oneOf:
+            - $ref: "#/components/schemas/QuranVerse"
+            - type: "null"
+        reflections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reflection"
+      required:
+        - room
+        - currentVerse
+        - reflections
+
+    RoomInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+        masjidLocation:
+          type: string
+          minLength: 2
+        country:
+          type: string
+        imamName:
+          type: string
+        officialDonationUrl:
+          type: ["string", "null"]
+        charityAuthority:
+          type: ["string", "null"]
+        charityRegistrationNumber:
+          type: ["string", "null"]
+        officialRegistryUrl:
+          type: ["string", "null"]
+        audioSharingEnabled:
+          type: boolean
+        totalRakats:
+          type: integer
+          enum: [8, 20]
+        chapterId:
+          type: integer
+          minimum: 1
+          maximum: 114
+      required:
+        - name
+        - masjidLocation
+
+    RoomStateUpdate:
+      type: object
+      properties:
+        chapterId:
+          type: integer
+          minimum: 1
+          maximum: 114
+        verseNumber:
+          type: integer
+          minimum: 1
+        rakat:
+          type: integer
+          minimum: 1
+          maximum: 20
+        totalRakats:
+          type: integer
+          enum: [8, 20]
+        posture:
+          $ref: "#/components/schemas/PrayerPosture"
+
+    ReflectionTag:
+      type: string
+      enum: [gratitude, dua, takeaway, question]
+
+    Reflection:
+      type: object
+      properties:
+        id:
+          type: integer
+        roomCode:
+          type: string
+        authorName:
+          type: string
+        verseKey:
+          type: string
+        body:
+          type: string
+        tag:
+          $ref: "#/components/schemas/ReflectionTag"
+        ameenCount:
+          type: integer
+        createdAt:
+          type: string
+      required:
+        - id
+        - roomCode
+        - authorName
+        - verseKey
+        - body
+        - tag
+        - ameenCount
+        - createdAt
+
+    ReflectionInput:
+      type: object
+      properties:
+        authorName:
+          type: string
+          minLength: 1
+        verseKey:
+          type: string
+          minLength: 3
+        body:
+          type: string
+          minLength: 2
+        tag:
+          $ref: "#/components/schemas/ReflectionTag"
+      required:
+        - authorName
+        - verseKey
+        - body
+        - tag
+
+    Bookmark:
+      type: object
+      properties:
+        id:
+          type: integer
+        verseKey:
+          type: string
+        chapterName:
+          type: string
+        textUthmani:
+          type: string
+        translation:
+          type: string
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required:
+        - id
+        - verseKey
+        - chapterName
+        - textUthmani
+        - translation
+        - note
+        - createdAt
+
+    BookmarkInput:
+      type: object
+      properties:
+        verseKey:
+          type: string
+          minLength: 3
+        chapterName:
+          type: string
+          minLength: 1
+        textUthmani:
+          type: string
+          minLength: 1
+        translation:
+          type: string
+          minLength: 1
+        note:
+          type: ["string", "null"]
+      required:
+        - verseKey
+        - chapterName
+        - textUthmani
+        - translation
+
+    PaygoodStatus:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        mode:
+          type: string
+          enum: [sandbox, production]
+        provider:
+          type: string
+      required:
+        - configured
+        - mode
+        - provider
+
+    PaygoodDonationInput:
+      type: object
+      properties:
+        donorFirstName:
+          type: string
+          minLength: 1
+        donorLastName:
+          type: string
+          minLength: 1
+        donorEmail:
+          type: string
+          format: email
+        amountCents:
+          type: integer
+          minimum: 100
+          maximum: 10000000
+        currency:
+          type: string
+          enum: [USD, CAD, GBP]
+      required:
+        - donorFirstName
+        - donorLastName
+        - donorEmail
+        - amountCents
+        - currency
+
+    PaygoodDonationResponse:
+      type: object
+      properties:
+        invoiceId:
+          type: string
+        invoiceNumber:
+          type: string
+        checkoutUrl:
+          type: string
+        mode:
+          type: string
+          enum: [sandbox, production]
+        amountCents:
+          type: integer
+        currency:
+          type: string
+        masjidName:
+          type: string
+        charityAuthority:
+          type: string
+        charityRegistrationNumber:
+          type: string
+      required:
+        - invoiceId
+        - invoiceNumber
+        - checkoutUrl
+        - mode
+        - amountCents
+        - currency
+        - masjidName
+        - charityAuthority
+        - charityRegistrationNumber

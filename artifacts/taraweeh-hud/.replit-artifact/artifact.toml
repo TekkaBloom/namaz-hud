@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Taraweeh Live HUD"
+description = "A real-time Taraweeh prayer companion powered by Quran Foundation's Content API. Displays live scholar-verified Arabic ayahs, English translations, and concise themes during recitation via browser Arabic speech recognition or built-in recitation demo mode, paired with a Rakat & prayer posture guide and synced Masjid Live Rooms for shared community reflections."
+version = "1.0.0"
+id = "artifacts/taraweeh-hud"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23117
+
+[services.development]
+run = "pnpm --filter @workspace/taraweeh-hud run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/taraweeh-hud", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/taraweeh-hud/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23117"
+BASE_PATH = "/"
