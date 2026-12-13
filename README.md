@@ -21,6 +21,15 @@ Helps Muslims, reverts, non-Arabic speakers, and congregations follow Taraweeh, 
   - Enforces country-level finance, charity, or religious body registration (e.g., Charity Commission UK, JAKIM, IRS 501(c)(3), CRA, ACNC) and blocks personal/P2P payment links.
   - Integrated with **PayGood's REST API** (Customers + Invoices + PCI-compliant Hosted Checkout) alongside public charity registry verification links.
 
+## Mobile install, camera, and offline reading
+
+- Install the production app over HTTPS (or use localhost for development). On Chrome for Android use the browser install prompt/menu; on iPhone/iPad use Safari's **Add to Home Screen**.
+- The AR camera is always opt-in. Camera permission is requested only after tapping **AR Camera**; video stays on the device as a visual overlay reference and is not recorded or shared. Microphone and recitation audio permissions/playback are separate.
+- The camera view is an adjustable overlay, not world-anchored AR tracking. While live, use the sliders for camera brightness and HUD opacity.
+- **Immersive** mode hides nonessential controls and can use browser fullscreen when allowed; active demo or listening stop controls remain available.
+- **Keep screen awake** is opt-in and depends on browser wake-lock support. It pauses when the page is hidden and does not override every device power-saving mode.
+- Opened surahs are cached for offline reading per translation when browser storage is available. Quran text can be reopened offline, but audio, rooms, speech matching, donations, and other live features still require internet. Storage may be unavailable in private browsing or evicted by the browser/device.
+
 ## Architecture
 
 - **Frontend:** React + Vite + Tailwind CSS + Framer Motion (`artifacts/taraweeh-hud`)

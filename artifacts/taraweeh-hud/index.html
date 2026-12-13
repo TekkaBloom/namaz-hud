@@ -2,23 +2,41 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NoorHUD — Taraweeh Live Companion</title>
-    <meta name="description" content="Taraweeh Live HUD — built on Replit. Update this description to reflect the app." />
+    <meta name="description" content="Follow prayer with live verses, translations and posture cues." />
     <meta name="robots" content="index, follow" />
     <meta property="og:title" content="Taraweeh Live HUD" />
-    <meta property="og:description" content="Taraweeh Live HUD — built on Replit. Update this description to reflect the app." />
+    <meta property="og:description" content="Follow prayer with live verses, translations and posture cues." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Taraweeh Live HUD" />
-    <meta name="twitter:description" content="Taraweeh Live HUD — built on Replit. Update this description to reflect the app." />
+    <meta name="twitter:description" content="Follow prayer with live verses, translations and posture cues." />
+    <meta name="theme-color" content="#151019" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="NoorHUD" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,600&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,600&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,600&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="position:fixed;inset:0;display:grid;place-items:center;background:#151019;color:#f7efe1">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+          <svg width="58" height="58" viewBox="0 0 512 512" aria-hidden="true">
+            <rect width="512" height="512" rx="110" fill="#151019"/>
+            <path d="M168 410V282c0-55 34-105 88-166 54 61 88 111 88 166v128" fill="none" stroke="#f5b84b" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M267 99c-57 14-97 63-97 122 0 70 57 127 127 127 20 0 39-5 55-13-17 5-33 7-50 7-64 0-115-51-115-115 0-52 34-96 80-128Z" fill="#f5b84b"/>
+            <path d="M256 224l15 47 47 15-47 15-15 47-15-47-47-15 47-15Z" fill="#2fbf8f"/>
+          </svg>
+          <div style="font:600 18px/1.2 system-ui,sans-serif;letter-spacing:0.04em">NoorHUD</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

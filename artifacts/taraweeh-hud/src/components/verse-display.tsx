@@ -48,7 +48,7 @@ export function VerseDisplay({
         <motion.div key={`${verse.verseKey}-${verse.translation.slice(0, 12)}`}
           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-          className="text-center">
+          className="hud-verse-body text-center">
           <div className="flex items-center justify-center gap-3 mb-4 font-mono text-[11px] tracking-[0.2em] uppercase text-muted-foreground">
             <span data-testid="text-verse-key">{verse.chapterName} · {verse.verseKey}</span>
             <span className="h-px w-6 bg-border" />

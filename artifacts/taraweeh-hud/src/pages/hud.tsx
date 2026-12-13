@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearch } from "wouter";
 import {
-  useListChapters,
-  useGetChapterVersesByTranslation,
-  getGetChapterVersesByTranslationQueryKey,
-  useListTranslationOptions,
   useListDemoPresets,
   useMatchRecitation,
   useCreateBookmark,
@@ -17,8 +13,8 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  EyeOff,
+  Maximize,
+  Minimize,
   Languages,
   ListMusic,
   Mic,
@@ -47,7 +43,9 @@ import {
   type PrayerType,
 } from "@/lib/prayer";
 import { useToast } from "@/hooks/use-toast";
+import { useOfflineQuran } from "@/hooks/use-offline-quran";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useScreenAwake } from "@/hooks/use-screen-awake";
 
 type SR = {
   lang: string;
@@ -64,6 +62,18 @@ type SR = {
   onend: (() => void) | null;
   onerror: ((e: { error: string }) => void) | null;
 };
+
+function releaseRecognition(rec: SR | null) {
+  if (!rec) return;
+  rec.onend = null;
+  rec.onresult = null;
+  rec.onerror = null;
+  try {
+    rec.stop();
+  } catch {
+    /* Already stopped. */
+  }
+}
 
 const TEXT_SCALES: { value: HudTextScale; label: string }[] = [
   { value: "sm", label: "S" },
@@ -107,14 +117,15 @@ export default function Hud() {
     const v = new URLSearchParams(search).get("verse");
     if (v && /^\d+:\d+$/.test(v)) {
       const [c, n] = v.split(":").map(Number);
-      return { c, n };
+      if (Number.isInteger(c) && c >= 1 && c <= 114 && Number.isSafeInteger(n) && n > 0) {
+        return { c, n };
+      }
     }
     return { c: 1, n: 1 };
   }, [search]);
 
   const [chapterId, setChapterId] = useState(initial.c);
-  const [index, setIndex] = useState(initial.n - 1);
-  const pendingVerse = useRef<number | null>(initial.n);
+  const [requestedIndex, setIndex] = useState(initial.n - 1);
 
   const [langCode, setLangCode] = useState(() => localStorage.getItem("noor-lang") ?? "en");
   const [prayerType, setPrayerType] = useState<PrayerType>(
@@ -140,7 +151,12 @@ export default function Hud() {
       const saved = localStorage.getItem("noor-solo-playlist");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (
+          Array.isArray(parsed) &&
+          parsed.every((id) => Number.isInteger(id) && id >= 1 && id <= 114)
+        ) {
+          return parsed;
+        }
       }
     } catch {
       // ignore invalid storage
@@ -149,8 +165,11 @@ export default function Hud() {
   });
   const [lastSpokenCue, setLastSpokenCue] = useState<string | null>(null);
 
+  const screenAwake = useScreenAwake();
   const [mosque, setMosque] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const immersiveFullscreen = useRef(false);
+  const wantsFullscreen = useRef(false);
   const [total, setTotal] = useState(() => PRAYER_TYPES[prayerType]?.defaultRakats ?? 8);
   const [rakat, setRakat] = useState(1);
   const [stepIndex, setStepIndex] = useState(0);
@@ -159,15 +178,9 @@ export default function Hud() {
   const [transcript, setTranscript] = useState("");
   const [confidence, setConfidence] = useState<number | null>(null);
 
-  const chapters = useListChapters();
-  const translationsQ = useListTranslationOptions();
+  const quran = useOfflineQuran(chapterId, langCode);
+  const { chapters, translations, verses, selectedTranslation } = quran;
   const presets = useListDemoPresets();
-
-  const selectedTranslation = useMemo(
-    () => translationsQ.data?.find((t) => t.code === langCode) ?? translationsQ.data?.[0] ?? null,
-    [translationsQ.data, langCode],
-  );
-  const translationId = selectedTranslation?.quranFoundationId ?? 20;
 
   useEffect(() => {
     localStorage.setItem("noor-lang", langCode);
@@ -196,36 +209,34 @@ export default function Hud() {
 
   const activeSurface = HUD_SURFACES.find((s) => s.value === hudSurface) ?? HUD_SURFACES[0];
 
-  const versesQ = useGetChapterVersesByTranslation(chapterId, translationId, {
-    query: {
-      enabled: !!chapterId && !!translationId,
-      queryKey: getGetChapterVersesByTranslationQueryKey(chapterId, translationId),
-    },
-  });
-  const verses = versesQ.data;
   const match = useMatchRecitation();
   const createBookmark = useCreateBookmark();
 
-  useEffect(() => {
-    if (verses && pendingVerse.current != null) {
-      setIndex(Math.min(Math.max(pendingVerse.current - 1, 0), verses.length - 1));
-      pendingVerse.current = null;
-    }
-  }, [verses]);
-
+  const index = verses?.length ? Math.min(requestedIndex, verses.length - 1) : requestedIndex;
   const verse = verses?.[index];
   const next = verses?.[index + 1];
 
-  const goTo = useCallback(
-    (c: number, n: number) => {
-      if (c === chapterId) setIndex(n - 1);
-      else {
-        pendingVerse.current = n;
-        setChapterId(c);
-      }
-    },
-    [chapterId],
-  );
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const recRef = useRef<SR | null>(null);
+  const matchVersion = useRef(0);
+  const goTo = useCallback((c: number, n: number) => {
+    setChapterId(c);
+    setIndex(Math.max(0, n - 1));
+  }, []);
+
+  function stopDemo() {
+    setDemo(null);
+    audioRef.current?.pause();
+  }
+
+  const navigateVerse = (c: number, n: number) => {
+    matchVersion.current++;
+    stopDemo();
+    goTo(c, n);
+  };
+  const queueSolo = (number: number) => {
+    if (playlistIds.length) navigateVerse(playlistIds[(number - 1) % playlistIds.length], 1);
+  };
 
   // Prayer steps driven by PrayerType + Madhhab + Rakat
   const steps = useMemo(
@@ -236,11 +247,85 @@ export default function Hud() {
   const madhhabInfo = MADHHABS[madhhab];
   const prayerInfo = PRAYER_TYPES[prayerType];
 
+  const exitImmersive = useCallback(() => {
+    wantsFullscreen.current = false;
+    setMosque(false);
+    if (immersiveFullscreen.current) {
+      immersiveFullscreen.current = false;
+      if (document.fullscreenElement === document.documentElement) {
+        void document.exitFullscreen?.().catch(() => {
+          // Browser fullscreen exit is only a progressive enhancement.
+        });
+      }
+    }
+  }, []);
+
+  const enterImmersive = () => {
+    setSettingsOpen(false);
+    setMosque(true);
+    wantsFullscreen.current = true;
+    if (document.fullscreenElement) return;
+    try {
+      const request = document.documentElement.requestFullscreen?.();
+      if (request) {
+        void request
+          .then(() => {
+            if (document.fullscreenElement !== document.documentElement) return;
+            if (!wantsFullscreen.current) {
+              void document.exitFullscreen?.().catch(() => {
+                // Ignore stale fullscreen cleanup failure.
+              });
+              return;
+            }
+            immersiveFullscreen.current = true;
+          })
+          .catch(() => {
+            // Immersive CSS mode still works when browser fullscreen is unavailable.
+          });
+      }
+    } catch {
+      // Immersive CSS mode still works when browser fullscreen is unavailable.
+    }
+  };
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const element = document.fullscreenElement;
+      if (!element) {
+        wantsFullscreen.current = false;
+        if (immersiveFullscreen.current) {
+          immersiveFullscreen.current = false;
+          setMosque(false);
+        }
+        return;
+      }
+      if (immersiveFullscreen.current && element !== document.documentElement) {
+        wantsFullscreen.current = false;
+        immersiveFullscreen.current = false;
+        setMosque(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      wantsFullscreen.current = false;
+      if (immersiveFullscreen.current) {
+        immersiveFullscreen.current = false;
+        if (document.fullscreenElement === document.documentElement) {
+          void document.exitFullscreen?.().catch(() => {
+            // Browser fullscreen exit is only a progressive enhancement.
+          });
+        }
+      }
+    };
+  }, []);
+
   const handlePrayerTypeChange = (nextType: PrayerType) => {
     setPrayerType(nextType);
     setTotal(PRAYER_TYPES[nextType].defaultRakats);
     setRakat(1);
     setStepIndex(0);
+    if (prayerContext === "solo") queueSolo(1);
   };
 
   const handleMadhhabChange = (nextMadhhab: Madhhab) => {
@@ -255,16 +340,11 @@ export default function Hud() {
       const nextRakat = rakat + 1;
       setRakat(nextRakat);
       setStepIndex(0);
-      // In Solo mode with a Surah playlist, queue the next Surah in the playlist for the new rakat
-      if (prayerContext === "solo" && playlistIds.length > 0) {
-        const nextSurahId = playlistIds[(nextRakat - 1) % playlistIds.length];
-        if (nextSurahId && nextSurahId !== chapterId) {
-          goTo(nextSurahId, 1);
-        }
-      }
+      if (prayerContext === "solo") queueSolo(nextRakat);
     } else {
       setRakat(1);
       setStepIndex(0);
+      if (prayerContext === "solo") queueSolo(1);
     }
   };
   const advancePostureRef = useRef(advancePosture);
@@ -275,73 +355,74 @@ export default function Hud() {
   const resetPrayer = () => {
     setRakat(1);
     setStepIndex(0);
+    if (prayerContext === "solo") queueSolo(1);
   };
 
   // Demo audio
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const advanceDemo = useCallback(() => {
-    setIndex((i) => {
-      if (!demo || !verses) return i;
-      const nextNum = i + 2;
-      if (nextNum > demo.toVerse || nextNum > verses.length) {
-        setDemo(null);
-        return i;
-      }
-      return i + 1;
-    });
-  }, [demo, verses]);
-  const advanceRef = useRef(advanceDemo);
-  advanceRef.current = advanceDemo;
-
   useEffect(() => {
-    if (!demo || !verse || verse.chapterId !== demo.chapterId) return;
+    if (!demo || !verse || verse.chapterId !== demo.chapterId || !verses) return;
     const a = audioRef.current;
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    if (a && verse.audioUrl) {
-      a.src = verse.audioUrl;
-      a.play().catch(() => {
-        timerRef.current = window.setTimeout(() => advanceRef.current(), 7000);
-      });
-    } else {
-      timerRef.current = window.setTimeout(() => advanceRef.current(), 7000);
-    }
-    return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+    let cancelled = false;
+    let timer: number | undefined;
+    const advance = () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (verse.verseNumber >= demo.toVerse || index >= verses.length - 1) setDemo(null);
+      else setIndex(index + 1);
     };
-  }, [demo, verse]);
+    const fallback = () => {
+      if (!cancelled && timer === undefined) timer = window.setTimeout(advance, 7000);
+    };
+    if (a && verse.audioUrl) {
+      a.onended = advance;
+      a.onerror = fallback;
+      a.src = verse.audioUrl;
+      a.play().catch(fallback);
+    } else fallback();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (a) {
+        a.onended = null;
+        a.onerror = null;
+        a.pause();
+      }
+    };
+  }, [demo, verse, verses, index]);
 
   const startDemo = (p: DemoPreset) => {
     stopListening();
     setDemo(p);
     setPrayerType("taraweeh");
     setTotal(p.recommendedRakat === 20 ? 20 : 8);
-    resetPrayer();
+    setRakat(1);
+    setStepIndex(0);
     goTo(p.chapterId, p.fromVerse);
     setSettingsOpen(false);
   };
-  const stopDemo = () => {
-    setDemo(null);
-    audioRef.current?.pause();
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-  };
 
   // Microphone
-  const recRef = useRef<SR | null>(null);
-  const lastSent = useRef(0);
+  const lastMatchAt = useRef(0);
   const ctxRef = useRef({ chapterId, verseNumber: verse?.verseNumber });
   ctxRef.current = { chapterId, verseNumber: verse?.verseNumber };
   const matchRef = useRef(match.mutate);
   matchRef.current = match.mutate;
-  const goToRef = useRef(goTo);
-  goToRef.current = goTo;
-
-  const stopListening = () => {
-    if (recRef.current?.onend) recRef.current.onend = null;
-    recRef.current?.stop();
+  const detachRecognition = useCallback(() => {
+    const rec = recRef.current;
     recRef.current = null;
+    matchVersion.current++;
+    releaseRecognition(rec);
+  }, []);
+  useEffect(() => detachRecognition, [detachRecognition]);
+
+  function stopListening() {
+    detachRecognition();
     setListening(false);
-  };
+    setTranscript("");
+    setConfidence(null);
+    setLastSpokenCue(null);
+  }
+
   const startListening = () => {
     const W = window as unknown as {
       SpeechRecognition?: new () => SR;
@@ -356,47 +437,53 @@ export default function Hud() {
       return;
     }
     stopDemo();
+    lastMatchAt.current = 0;
     const rec = new Ctor();
+    let lastCueIndex = -1;
     rec.lang = "ar-SA";
     rec.continuous = true;
     rec.interimResults = true;
     rec.onresult = (e) => {
-      let text = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript;
-      text = text.trim();
+      if (recRef.current !== rec) return;
+      const chunks: string[] = [];
+      for (let i = e.resultIndex; i < e.results.length; i++) chunks.push(e.results[i][0].transcript);
+      const text = chunks.join(" ").trim();
       setTranscript(text);
 
-      // Detect live spoken Imam transition cues (Allahu Akbar, Sami'Allahu liman hamidah, As-salamu alaykum)
       const norm = text
         .replace(/[\u064B-\u065F\u0670]/g, "")
         .replace(/[أإآٱ]/g, "ا");
       const now = Date.now();
-      if (now - lastSent.current > 1600) {
-        if (norm.includes("سمع الله لمن حمده")) {
-          lastSent.current = now;
+      const itidal = norm.includes("سمع الله لمن حمده");
+      const taslim = norm.includes("السلام عليكم");
+      const takbeer = norm.includes("الله اكبر");
+      if (itidal || taslim || takbeer) {
+        if (lastCueIndex === e.resultIndex) return;
+        lastCueIndex = e.resultIndex;
+        matchVersion.current++;
+        if (itidal) {
           const idx = stepsRef.current.findIndex((s) => s.posture === "itidal");
-          if (idx >= 0) setStepIndex(idx);
-          setLastSpokenCue("Heard: Sami'Allahu liman hamidah → I'tidal");
-          return;
-        }
-        if (norm.includes("السلام عليكم")) {
-          lastSent.current = now;
+          if (idx >= 0) {
+            setStepIndex(idx);
+            setLastSpokenCue("Heard: Sami'Allahu liman hamidah → I'tidal");
+          }
+        } else if (taslim) {
           const idx = stepsRef.current.findIndex((s) => s.posture === "taslim");
-          if (idx >= 0) setStepIndex(idx);
-          setLastSpokenCue("Heard: As-salamu alaykum → Taslim");
-          return;
-        }
-        if (norm.includes("الله اكبر")) {
-          lastSent.current = now;
+          if (idx >= 0) {
+            setStepIndex(idx);
+            setLastSpokenCue("Heard: As-salamu alaykum → Taslim");
+          }
+        } else {
           advancePostureRef.current();
           setLastSpokenCue("Heard: Allahu Akbar → Next movement");
-          return;
         }
+        return;
       }
 
-      if (text.split(/\s+/).length >= 3 && now - lastSent.current > 1800) {
-        lastSent.current = now;
+      if (text.split(/\s+/).length >= 3 && now - lastMatchAt.current > 1800) {
+        lastMatchAt.current = now;
         setLastSpokenCue(null);
+        const version = ++matchVersion.current;
         matchRef.current(
           {
             data: {
@@ -407,26 +494,33 @@ export default function Hud() {
           },
           {
             onSuccess: (r) => {
+              if (recRef.current !== rec || version !== matchVersion.current) return;
               setConfidence(r.confidence);
-              if (r.matched && r.verse) goToRef.current(r.verse.chapterId, r.verse.verseNumber);
+              if (r.matched && r.verse) goTo(r.verse.chapterId, r.verse.verseNumber);
             },
           },
         );
       }
     };
     rec.onerror = (e) => {
+      if (e.error === "no-speech") return;
       if (e.error === "not-allowed") {
         toast({ title: "Microphone blocked", description: "Allow mic access to follow the imam." });
-        setListening(false);
+      } else {
+        toast({
+          title: "Listening interrupted",
+          description: "Speech recognition hit a problem. Check the microphone, then tap Listen again.",
+        });
       }
+      stopListening();
     };
     rec.onend = () => {
-      if (recRef.current === rec) {
-        try {
-          rec.start();
-        } catch {
-          setListening(false);
-        }
+      if (recRef.current !== rec) return;
+      try {
+        lastCueIndex = -1;
+        rec.start();
+      } catch {
+        stopListening();
       }
     };
     recRef.current = rec;
@@ -434,12 +528,9 @@ export default function Hud() {
       rec.start();
       setListening(true);
     } catch {
-      setListening(false);
+      stopListening();
     }
   };
-  useEffect(() => () => {
-    recRef.current?.stop();
-  }, []);
 
   const bookmark = () => {
     if (!verse) return;
@@ -464,7 +555,16 @@ export default function Hud() {
   };
 
   const pillBtn =
-    "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
+    "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-2.5 sm:px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
+  const missingOfflineText = quran.failed && quran.offline && !verses;
+  const quranBusy = !quran.failed && (!chapters || !translations || !verses);
+  const screenAwakeStatus = !screenAwake.supported
+    ? "Unsupported"
+    : !screenAwake.enabled
+      ? "Off"
+      : screenAwake.active
+        ? "On"
+        : "Paused";
 
   const showDuaSpotlight =
     prayerType === "janazah" ||
@@ -474,52 +574,151 @@ export default function Hud() {
     activeStep.posture === "tashahhud" ||
     activeStep.posture === "taslim";
 
+  const renderAvatar = (ar = false) => (
+    <PostureCornerAvatar
+      ar={ar}
+      posture={activeStep.posture}
+      rakat={rakat}
+      total={total}
+      labelOverride={activeStep.label}
+      cueOverride={activeStep.cue}
+      rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
+      handStyle={madhhabInfo.handStyle}
+      surface={hudSurface}
+      onAdvance={advancePosture}
+      compact={mosque}
+    />
+  );
+
+  const arActions = (
+    <>
+      <button
+        type="button"
+        data-testid="button-prev-verse"
+        disabled={!verse || index <= 0}
+        onClick={() => navigateVerse(chapterId, index)}
+        className="ar-action"
+        aria-label="Previous ayah"
+      >
+        <ChevronLeft /> Previous
+      </button>
+      <button
+        type="button"
+        data-testid="button-next-verse"
+        disabled={!verses || index >= verses.length - 1}
+        onClick={() => navigateVerse(chapterId, index + 2)}
+        className="ar-action"
+        aria-label="Next ayah"
+      >
+        <ChevronRight /> Next
+      </button>
+      <button
+        type="button"
+        data-testid="button-bookmark"
+        disabled={!verse || createBookmark.isPending}
+        onClick={bookmark}
+        className="ar-action"
+      >
+        <Bookmark /> Save
+      </button>
+      <button
+        type="button"
+        data-testid="button-mic"
+        onClick={listening ? stopListening : startListening}
+        className="ar-action"
+        aria-label={listening ? "Stop listening" : "Listen"}
+      >
+        {listening ? <MicOff /> : <Mic />} {listening ? "Stop mic" : "Listen"}
+      </button>
+      <button
+        type="button"
+        data-testid="button-quick-demo"
+        onClick={() => {
+          if (demo) stopDemo();
+          else if (presets.data?.length) startDemo(presets.data[0]);
+        }}
+        disabled={!demo && !presets.data?.length}
+        className="ar-action"
+      >
+        {demo ? <Square /> : <Play />} {demo ? "Stop demo" : "Demo"}
+      </button>
+      <button
+        type="button"
+        data-testid="button-mosque-mode"
+        onClick={mosque ? exitImmersive : enterImmersive}
+        className="ar-action"
+        aria-pressed={mosque}
+      >
+        {mosque ? <Minimize /> : <Maximize />} {mosque ? "Exit immersive" : "Immersive"}
+      </button>
+    </>
+  );
+
   return (
-    <Shell hideChrome={mosque}>
-      <audio ref={audioRef} onEnded={() => advanceRef.current()} data-testid="audio-demo" />
+    <Shell
+      hideChrome={mosque}
+      media={<audio ref={audioRef} data-testid="audio-demo" />}
+      ar={{
+        verse,
+        avatar: renderAvatar(true),
+        textScale,
+        rtl: selectedTranslation?.rtl,
+        activeLabel: listening ? "Microphone listening" : demo ? "Recitation demo playing" : undefined,
+        status: !verse
+          ? quran.failed
+            ? "Verse unavailable"
+            : "Loading verse…"
+          : quran.offline
+            ? "Offline"
+            : undefined,
+        actions: arActions,
+      }}
+    >
 
       {/* Main spatial HUD canvas: open upper view, simplified HUD writing anchored centre-bottom */}
       <div
-        className={`relative transition-colors duration-1000 flex flex-col justify-end ${
-          mosque ? "bg-[hsl(282_30%_3%/0.94)] min-h-[100dvh]" : "min-h-[calc(100dvh-64px)]"
+        className={`hud-canvas relative transition-colors duration-1000 flex flex-col justify-end ${
+          mosque ? "bg-[hsl(282_30%_3%/0.94)] min-h-[calc(100dvh-3.5rem)]" : "min-h-[calc(100dvh-64px)]"
         }`}
       >
         {/* Subtle top context strip (prayer type, school, active demo/mic status) */}
-        <div className="mx-auto w-full max-w-4xl px-4 pt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-primary" data-testid="badge-prayer-type">
-            {prayerInfo.shortLabel}
-          </span>
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1" data-testid="badge-madhhab">
-            {madhhabInfo.label}
-          </span>
-          {selectedTranslation && (
-            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1">
-              {selectedTranslation.label}
+        {!mosque && (
+          <div className="hud-context mx-auto w-full max-w-4xl px-4 pt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-primary" data-testid="badge-prayer-type">
+              {prayerInfo.shortLabel}
             </span>
-          )}
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-accent" data-testid="badge-prayer-context">
-            {prayerContext === "congregation-loud"
-              ? "Congregation · Loud"
-              : prayerContext === "congregation-silent"
-                ? "Congregation · Silent"
-                : "Solo · Playlist"}
-          </span>
-          {demo && (
-            <button
-              onClick={stopDemo}
-              data-testid="button-stop-demo-pill"
-              className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-accent"
-            >
-              <Square className="h-3 w-3" /> Demo: {demo.title}
-            </button>
-          )}
-        </div>
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1" data-testid="badge-madhhab">
+              {madhhabInfo.label}
+            </span>
+            {selectedTranslation && (
+              <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1">
+                {selectedTranslation.label}
+              </span>
+            )}
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-accent" data-testid="badge-prayer-context">
+              {prayerContext === "congregation-loud"
+                ? "Congregation · Loud"
+                : prayerContext === "congregation-silent"
+                  ? "Congregation · Silent"
+                  : "Solo · Playlist"}
+            </span>
+            {demo && (
+              <button
+                onClick={stopDemo}
+                data-testid="button-stop-demo-pill"
+                className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-accent"
+              >
+                <Square className="h-3 w-3" /> Demo: {demo.title}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Flexible open upper space for uncluttered AR / Mosque HUD feel */}
-        <div className="flex-1" />
+        <div className="hud-open-space flex-1" />
 
         {/* CENTRE-BOTTOM HUD WRITING — rests lower, rises smoothly on hover */}
-        <main className="mx-auto w-full max-w-3xl px-4 pb-24 sm:pb-2 lg:px-10">
+        <main className="hud-writing mx-auto w-full max-w-3xl px-4 pb-8 lg:pb-2 lg:px-10">
           {/* Active posture / dua / hand-gesture cue banner */}
           <AnimatePresence mode="wait">
             <motion.div
@@ -529,7 +728,7 @@ export default function Hud() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.35 }}
               data-testid="banner-posture-cue"
-              className={`mb-2.5 rounded-2xl border px-4 py-2 text-center transition-colors duration-500 ${
+              className={`hud-cue mb-2.5 rounded-2xl border px-4 py-2 text-center transition-colors duration-500 ${
                 showDuaSpotlight
                   ? hudSurface === "clear"
                     ? "border-primary/45 bg-primary/5 backdrop-blur-[2px]"
@@ -562,13 +761,13 @@ export default function Hud() {
                 <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px]" data-testid="solo-playlist-bar">
                   <span className="text-muted-foreground">Solo Playlist:</span>
                   {playlistIds.map((cid, idx) => {
-                    const ch = chapters.data?.find((c) => c.id === cid);
+                    const ch = chapters?.find((c) => c.id === cid);
                     const isCurrent = cid === chapterId;
                     return (
                       <button
                         key={`${cid}-${idx}`}
                         type="button"
-                        onClick={() => goTo(cid, 1)}
+                        onClick={() => navigateVerse(cid, 1)}
                         className={`rounded-full px-2 py-0.5 transition-colors ${
                           isCurrent
                             ? "bg-primary text-primary-foreground font-semibold"
@@ -591,18 +790,46 @@ export default function Hud() {
 
           {/* Simplified Arched Verse HUD — lowered by default, glides up on hover */}
           <section
-            className={`relative arch border px-5 md:px-10 pt-8 pb-5 transition-all duration-500 ease-out translate-y-6 hover:translate-y-0 focus-within:translate-y-0 ${
+            className={`hud-verse relative arch border px-5 md:px-10 pt-8 pb-5 transition-all duration-500 ease-out translate-y-6 hover:translate-y-0 focus-within:translate-y-0 ${
               mosque
                 ? "bg-transparent border-foreground/10"
                 : activeSurface.archClass
             }`}
           >
-            {versesQ.isError ? (
+            {!!verses?.length && quran.saved && (quran.offline || quran.fromCache) && (
+              <div
+                role="status"
+                data-testid="offline-status"
+                className="mb-3 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-accent"
+              >
+                {quran.offline ? "Offline · Saved text" : "Showing saved text"}
+              </div>
+            )}
+            {quran.failed && !verses ? (
               <div className="text-center py-10">
-                <p className="font-display text-lg">The verses did not arrive.</p>
+                <p className="font-display text-lg">
+                  {missingOfflineText
+                    ? "This translation of the surah isn’t saved on this device. Open a saved surah in Settings or reconnect."
+                    : "The verses did not arrive."}
+                </p>
+                {missingOfflineText && quran.savedChapters.length > 0 && (
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground">Saved surahs:</span>
+                    {quran.savedChapters.slice(0, 8).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => navigateVerse(id, 1)}
+                        className="rounded-full border border-border px-2 py-0.5 hover:border-primary/60 hover:text-primary"
+                      >
+                        {id}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button
                   data-testid="button-retry-verses"
-                  onClick={() => versesQ.refetch()}
+                  onClick={() => quran.retry()}
                   className={`${pillBtn} mt-4`}
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Try again
@@ -619,11 +846,11 @@ export default function Hud() {
             )}
 
             {/* Minimal verse navigation */}
-            <div className="mt-6 flex items-center justify-center gap-2.5">
+            <div className="hud-verse-nav mt-6 flex items-center justify-center gap-2.5">
               <button
                 data-testid="button-prev-verse"
-                disabled={index <= 0}
-                onClick={() => setIndex(index - 1)}
+                disabled={!verse || index <= 0}
+                onClick={() => navigateVerse(chapterId, index)}
                 className={pillBtn}
                 aria-label="Previous ayah"
               >
@@ -640,7 +867,7 @@ export default function Hud() {
               <button
                 data-testid="button-next-verse"
                 disabled={!verses || index >= verses.length - 1}
-                onClick={() => setIndex(index + 1)}
+                onClick={() => navigateVerse(chapterId, index + 2)}
                 className={pillBtn}
                 aria-label="Next ayah"
               >
@@ -671,24 +898,11 @@ export default function Hud() {
             )}
           </section>
         </main>
+        <div className="hud-avatar pb-16 lg:pb-0">{renderAvatar()}</div>
       </div>
 
-      {/* BOTTOM-LEFT: Male/Female Prayer Posture & Rakat Corner Avatar */}
-      <PostureCornerAvatar
-        posture={activeStep.posture}
-        rakat={rakat}
-        total={total}
-        labelOverride={activeStep.label}
-        cueOverride={activeStep.cue}
-        rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
-        handStyle={madhhabInfo.handStyle}
-        surface={hudSurface}
-        onAdvance={advancePosture}
-        compact={mosque}
-      />
-
       {/* BOTTOM-RIGHT: Settings & Quick Controls Corner Dock */}
-      <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-2">
+      <div className="fixed bottom-3 right-3 z-40 flex max-w-[calc(100vw-24px)] flex-col items-end gap-2">
         <AnimatePresence>
           {settingsOpen && (
             <motion.div
@@ -709,6 +923,26 @@ export default function Hud() {
                   aria-label="Close settings"
                 >
                   <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Keep Screen Awake */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/40 px-3 py-2">
+                <span className="text-xs text-foreground/85">Keep screen awake</span>
+                <button
+                  type="button"
+                  data-testid="button-screen-awake"
+                  aria-label="Keep screen awake"
+                  aria-pressed={screenAwake.enabled}
+                  disabled={!screenAwake.supported}
+                  onClick={screenAwake.toggle}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-45 ${
+                    screenAwake.enabled
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  {screenAwakeStatus}
                 </button>
               </div>
 
@@ -772,7 +1006,11 @@ export default function Hud() {
                     <button
                       key={opt.value}
                       data-testid={`button-context-${opt.value}`}
-                      onClick={() => setPrayerContext(opt.value)}
+                      onClick={() => {
+                        const enteringSolo = opt.value === "solo" && prayerContext !== "solo";
+                        setPrayerContext(opt.value);
+                        if (enteringSolo) queueSolo(rakat);
+                      }}
                       className={`rounded-full py-1 text-[11px] font-medium transition-colors ${
                         prayerContext === opt.value
                           ? "bg-primary text-primary-foreground font-semibold"
@@ -819,7 +1057,11 @@ export default function Hud() {
                         type="button"
                         onClick={() => {
                           setPlaylistIds(preset.chapterIds);
-                          goTo(preset.chapterIds[0], 1);
+                          const target =
+                            prayerContext === "solo"
+                              ? preset.chapterIds[(rakat - 1) % preset.chapterIds.length]
+                              : preset.chapterIds[0];
+                          if (target) navigateVerse(target, 1);
                           toast({ title: preset.name, description: preset.description });
                         }}
                         className="rounded-full border border-border/70 px-2 py-0.5 text-[10px] text-muted-foreground hover:text-primary hover:border-primary/50"
@@ -832,7 +1074,7 @@ export default function Hud() {
                   {/* Active playlist items */}
                   <div className="space-y-1">
                     {playlistIds.map((cid, idx) => {
-                      const ch = chapters.data?.find((c) => c.id === cid);
+                      const ch = chapters?.find((c) => c.id === cid);
                       return (
                         <div
                           key={`${cid}-${idx}`}
@@ -841,7 +1083,7 @@ export default function Hud() {
                           <button
                             type="button"
                             onClick={() => {
-                              goTo(cid, 1);
+                              navigateVerse(cid, 1);
                               setSettingsOpen(false);
                             }}
                             className="text-left hover:text-primary truncate"
@@ -889,8 +1131,10 @@ export default function Hud() {
                         key={n}
                         data-testid={`button-rakats-${n}`}
                         onClick={() => {
-                          setTotal(n);
-                          if (rakat > n) resetPrayer();
+                          if (n !== total) {
+                            setTotal(n);
+                            resetPrayer();
+                          }
                         }}
                         className={`flex-1 rounded-full py-1 transition-colors ${
                           total === n ? "bg-secondary text-primary font-semibold" : "text-muted-foreground"
@@ -924,7 +1168,7 @@ export default function Hud() {
               </div>
 
               {/* Translation Language */}
-              {translationsQ.data && (
+              {translations && (
                 <div>
                   <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-muted-foreground mb-1.5">
                     <Languages className="h-3.5 w-3.5 text-primary" /> Translation Language
@@ -934,7 +1178,7 @@ export default function Hud() {
                       <SelectValue placeholder="Language" />
                     </SelectTrigger>
                     <SelectContent className="max-h-72">
-                      {translationsQ.data.map((t) => (
+                      {translations.map((t) => (
                         <SelectItem key={t.code} value={t.code}>
                           {t.label} ({t.nativeLabel})
                         </SelectItem>
@@ -959,30 +1203,42 @@ export default function Hud() {
                 </div>
               )}
 
+              {/* Offline reading availability */}
+              <div data-testid="offline-availability" className="rounded-xl border border-border/70 bg-background/40 px-3 py-2">
+                <p className="text-xs font-medium text-foreground/85">
+                  {quranBusy
+                    ? "Checking saved Quran text…"
+                    : quran.saved
+                      ? "Saved for offline reading"
+                      : verses
+                        ? "Offline saving is unavailable or storage is full on this device."
+                        : "No saved copy of this surah is currently available."}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Opened surahs are stored by translation on this device. Audio, rooms, and live features require internet.
+                </p>
+              </div>
+
               {/* Surah & Ayah */}
               <div className="grid grid-cols-[1fr_92px] gap-2">
                 <Select
                   value={String(chapterId)}
-                  onValueChange={(v) => {
-                    stopDemo();
-                    pendingVerse.current = 1;
-                    setChapterId(Number(v));
-                  }}
+                  onValueChange={(v) => navigateVerse(Number(v), 1)}
                 >
                   <SelectTrigger data-testid="select-chapter" className="rounded-xl bg-background/60">
                     <SelectValue placeholder="Choose surah" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {chapters.data?.map((c) => (
+                    {chapters?.map((c) => (
                       <SelectItem key={c.id} value={String(c.id)}>
-                        {c.id}. {c.nameSimple}
+                        {c.id}. {c.nameSimple}{quran.savedChapters.includes(c.id) ? " · Saved" : ""}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
 
                 {verses && (
-                  <Select value={String(index + 1)} onValueChange={(v) => setIndex(Number(v) - 1)}>
+                  <Select value={String(index + 1)} onValueChange={(v) => navigateVerse(chapterId, Number(v))}>
                     <SelectTrigger data-testid="select-verse" className="rounded-xl bg-background/60">
                       <SelectValue />
                     </SelectTrigger>
@@ -1062,80 +1318,89 @@ export default function Hud() {
 
         {/* Always-accessible compact corner dock pills */}
         <div className="flex items-center gap-1.5">
-          <button
-            data-testid="button-quick-demo"
-            onClick={() => {
-              if (demo) {
-                stopDemo();
-              } else if (presets.data && presets.data.length > 0) {
-                startDemo(presets.data[0]);
-              }
-            }}
-            disabled={!demo && !presets.data?.length}
-            className={`${pillBtn} ${demo ? "border-accent text-accent bg-accent/10" : "border-primary/40 text-primary"}`}
-            title={demo ? "Stop recitation demo" : "Start 1-tap live recitation demo"}
-          >
-            {demo ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-accent breathe" />
-                <Square className="h-3 w-3" />
-                <span>Stop Demo</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" />
-                <span>Demo</span>
-              </>
-            )}
-          </button>
+          {(!mosque || demo) && (
+            <button
+              data-testid="button-quick-demo"
+              onClick={() => {
+                if (demo) {
+                  stopDemo();
+                } else if (presets.data && presets.data.length > 0) {
+                  startDemo(presets.data[0]);
+                }
+              }}
+              disabled={!demo && !presets.data?.length}
+              className={`${pillBtn} ${demo ? "border-accent text-accent bg-accent/10" : "border-primary/40 text-primary"}`}
+              title={demo ? "Stop recitation demo" : "Start 1-tap live recitation demo"}
+            >
+              {demo ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-accent breathe" />
+                  <Square className="h-3 w-3" />
+                  <span>Stop Demo</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Demo</span>
+                </>
+              )}
+            </button>
+          )}
 
-          <button
-            data-testid="button-mic"
-            onClick={listening ? stopListening : startListening}
-            className={`${pillBtn} ${listening ? "border-accent text-accent" : ""}`}
-            title="Live Arabic listening"
-          >
-            {listening ? (
-              <>
-                <span className="h-2 w-2 rounded-full bg-accent breathe" />
-                <MicOff className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Stop</span>
-              </>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Listen</span>
-              </>
-            )}
-          </button>
+          {(!mosque || listening) && (
+            <button
+              data-testid="button-mic"
+              onClick={listening ? stopListening : startListening}
+              className={`${pillBtn} ${listening ? "border-accent text-accent" : ""}`}
+              title="Live Arabic listening"
+              aria-label={listening ? "Stop listening" : "Listen"}
+            >
+              {listening ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-accent breathe" />
+                  <MicOff className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Stop</span>
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Listen</span>
+                </>
+              )}
+            </button>
+          )}
 
           <button
             data-testid="button-mosque-mode"
-            onClick={() => setMosque(!mosque)}
+            onClick={mosque ? exitImmersive : enterImmersive}
             className={pillBtn}
-            title="Toggle Mosque Mode"
+            title={mosque ? "Exit immersive mode" : "Enter immersive mode"}
+            aria-label={mosque ? "Exit immersive mode" : "Enter immersive mode"}
+            aria-pressed={mosque}
           >
             {mosque ? (
               <>
-                <Eye className="h-3.5 w-3.5" />
+                <Minimize className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Exit</span>
               </>
             ) : (
               <>
-                <EyeOff className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Mosque</span>
+                <Maximize className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Immersive</span>
               </>
             )}
           </button>
 
-          <button
-            data-testid="button-open-settings"
-            onClick={() => setSettingsOpen(!settingsOpen)}
-            className={`${pillBtn} ${settingsOpen ? "border-primary text-primary bg-primary/15" : "border-primary/40 text-primary"}`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>Settings</span>
-          </button>
+          {!mosque && (
+            <button
+              data-testid="button-open-settings"
+              onClick={() => setSettingsOpen(!settingsOpen)}
+              className={`${pillBtn} ${settingsOpen ? "border-primary text-primary bg-primary/15" : "border-primary/40 text-primary"}`}
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              <span>Settings</span>
+            </button>
+          )}
         </div>
       </div>
     </Shell>

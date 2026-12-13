@@ -7,16 +7,27 @@ import { format } from "date-fns";
 import { ArrowUpRight, RotateCcw, Trash2 } from "lucide-react";
 import { Shell } from "@/components/shell";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Bookmarks() {
   const qc = useQueryClient();
+  const { toast } = useToast();
   const q = useListBookmarks();
-  const del = useDeleteBookmark();
+  const del = useDeleteBookmark({
+    mutation: {
+      onSettled: () => qc.invalidateQueries({ queryKey: getListBookmarksQueryKey() }),
+      onError: (error) => {
+        if (error.status !== 404) {
+          toast({ title: "Could not remove bookmark", description: "Please try again." });
+        }
+      },
+    },
+  });
   const [pending, setPending] = useState<number | null>(null);
 
   const confirm = () => {
     if (pending == null) return;
-    del.mutate({ id: pending }, { onSuccess: () => qc.invalidateQueries({ queryKey: getListBookmarksQueryKey() }) });
+    del.mutate({ id: pending });
     setPending(null);
   };
 
@@ -52,7 +63,7 @@ export default function Bookmarks() {
                         <Link href={`/?verse=${b.verseKey}`} data-testid={`link-jump-${b.id}`} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1 hover:text-primary hover:border-primary/50 transition-colors">
                           Open in HUD <ArrowUpRight className="h-3 w-3" />
                         </Link>
-                        <button data-testid={`button-delete-bookmark-${b.id}`} onClick={() => setPending(b.id)} className="rounded-full border border-border p-1.5 hover:text-destructive hover:border-destructive/50 transition-colors" aria-label="Remove">
+                        <button data-testid={`button-delete-bookmark-${b.id}`} disabled={del.isPending} onClick={() => setPending(b.id)} className="rounded-full border border-border p-1.5 hover:text-destructive hover:border-destructive/50 transition-colors disabled:opacity-40" aria-label="Remove">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>

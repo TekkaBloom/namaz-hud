@@ -40,6 +40,10 @@ const btn = "inline-flex items-center justify-center gap-2 rounded-full border b
 
 export default function Room() {
   const { code = "" } = useParams<{ code: string }>();
+  return <RoomContent key={code} code={code} />;
+}
+
+function RoomContent({ code }: { code: string }) {
   const search = useSearch();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -47,10 +51,27 @@ export default function Room() {
   const roomQ = useGetRoom(code, { query: { enabled: !!code, refetchInterval: 3000, queryKey: getGetRoomQueryKey(code) } });
   const reflections = useListReflections(code, { query: { enabled: !!code, refetchInterval: 6000, queryKey: getListReflectionsQueryKey(code) } });
   const chapters = useListChapters();
-  const update = useUpdateRoomState();
+  const update = useUpdateRoomState({
+    mutation: {
+      onSuccess: () => qc.invalidateQueries({ queryKey: getGetRoomQueryKey(code) }),
+      onError: () =>
+        toast({
+          title: "Sync failed",
+          description: "The congregation did not receive that change.",
+        }),
+    },
+  });
   const createRef = useCreateReflection();
-  const ameen = useAppreciateReflection();
-  const reportRef = useReportReflection();
+  const ameen = useAppreciateReflection({
+    mutation: {
+      onError: () => toast({ title: "Could not send Ameen", description: "Please try again." }),
+    },
+  });
+  const reportRef = useReportReflection({
+    mutation: {
+      onError: () => toast({ title: "Report not submitted", description: "Please try again." }),
+    },
+  });
   const paygoodStatus = useGetPaygoodStatus();
   const paygoodDonate = useCreatePaygoodDonation();
   const [name, setName] = useState(() => localStorage.getItem("noor-name") ?? "");
@@ -66,8 +87,28 @@ export default function Room() {
   const [paygoodCheckoutUrl, setPaygoodCheckoutUrl] = useState<string | null>(null);
   const [paygoodInvoiceNumber, setPaygoodInvoiceNumber] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
-  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrl = roomQ.data?.currentVerse?.audioUrl;
+  const verseKey = roomQ.data?.room.verseKey;
+  const sharing = roomQ.data?.room.audioSharingEnabled;
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a || !audioEnabled || !sharing || !audioUrl) return;
+    let active = true;
+    a.src = audioUrl;
+    a.play().catch(() => {
+      if (active) {
+        setAudioEnabled(false);
+        toast({ title: "Tap again to allow audio playback" });
+      }
+    });
+    return () => {
+      active = false;
+      a.pause();
+    };
+  }, [audioEnabled, sharing, audioUrl, verseKey, toast]);
 
   const joinUrl =
     typeof window !== "undefined"
@@ -85,14 +126,13 @@ export default function Room() {
       .catch(() => setQrDataUrl(null));
   }, [showQr, joinUrl]);
 
-  const send = (data: RoomStateUpdate) =>
-    update.mutate({ code, data }, {
-      onSuccess: () => qc.invalidateQueries({ queryKey: getGetRoomQueryKey(code) }),
-      onError: () => toast({ title: "Sync failed", description: "The congregation did not receive that change." }),
-    });
+  const send = (data: RoomStateUpdate) => {
+    if (update.isPending) return;
+    update.mutate({ code, data });
+  };
 
   if (roomQ.isLoading) return <Shell><div className="mx-auto max-w-6xl px-4 md:px-8 py-12 space-y-6"><div className="h-10 w-64 bg-muted rounded animate-pulse" /><div className="h-80 arch bg-muted/50 animate-pulse" /></div></Shell>;
-  if (roomQ.isError || !roomQ.data) return (
+  if (!roomQ.data) return (
     <Shell>
       <div className="mx-auto max-w-lg px-4 py-24 text-center">
         <p className="font-mono text-xs tracking-[0.3em] text-muted-foreground">{code}</p>
@@ -108,21 +148,26 @@ export default function Room() {
 
   const { room, currentVerse } = roomQ.data;
   const list = reflections.data ?? roomQ.data.reflections;
+  const lastVerse = chapters.data?.find((c) => c.id === room.chapterId)?.versesCount;
 
   const togglePrayerAudio = () => {
-    const a = audioRef.current;
-    if (!a || !currentVerse?.audioUrl) {
+    if (audioEnabled) {
+      setAudioEnabled(false);
+      return;
+    }
+    if (!audioUrl) {
       toast({ title: "Prayer audio unavailable for this ayah" });
       return;
     }
-    if (audioPlaying) {
-      a.pause();
-      setAudioPlaying(false);
-    } else {
-      a.src = currentVerse.audioUrl;
-      a.play()
-        .then(() => setAudioPlaying(true))
-        .catch(() => toast({ title: "Tap again to allow audio playback" }));
+    setAudioEnabled(true);
+  };
+
+  const copyText = async (text: string, title: string, description: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title, description });
+    } catch {
+      toast({ title: "Could not copy automatically", description: text });
     }
   };
 
@@ -132,12 +177,15 @@ export default function Room() {
       try {
         await navigator.share({ title: room.name, text: shareText, url: joinUrl });
         return;
-      } catch {
-        // user cancelled share sheet
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
       }
     }
-    navigator.clipboard?.writeText(`${shareText} ${joinUrl}`);
-    toast({ title: "Prayer audio invite copied", description: "Share with friends or your local/international community." });
+    await copyText(
+      `${shareText} ${joinUrl}`,
+      "Prayer audio invite copied",
+      "Share with friends or your local/international community.",
+    );
   };
 
   const donationHost = (() => {
@@ -164,11 +212,60 @@ export default function Room() {
     });
   };
 
+  const roomArActions = (
+    <>
+      {sharing && (
+        <button
+          type="button"
+          data-testid="button-prayer-audio"
+          onClick={togglePrayerAudio}
+          className="ar-action"
+          title="Listen to synced Quran prayer recitation audio only"
+        >
+          {audioEnabled ? <VolumeX /> : <Volume2 />}
+          {audioEnabled ? "Mute audio" : "Prayer audio"}
+        </button>
+      )}
+      {leader && (
+        <>
+          <button
+            type="button"
+            data-testid="button-leader-prev-verse"
+            className="ar-action"
+            disabled={update.isPending || room.verseNumber <= 1}
+            onClick={() => send({ verseNumber: room.verseNumber - 1 })}
+            aria-label="Previous ayah"
+          >
+            <ChevronLeft /> Previous
+          </button>
+          <button
+            type="button"
+            data-testid="button-leader-next-verse"
+            className="ar-action"
+            disabled={update.isPending || !lastVerse || room.verseNumber >= lastVerse}
+            onClick={() => send({ verseNumber: room.verseNumber + 1 })}
+            aria-label="Next ayah"
+          >
+            <ChevronRight /> Next
+          </button>
+        </>
+      )}
+    </>
+  );
+
   return (
-    <Shell>
-      <audio ref={audioRef} onEnded={() => setAudioPlaying(false)} />
+    <Shell
+      media={<audio ref={audioRef} />}
+      ar={{
+        verse: currentVerse,
+        avatar: <PostureCornerAvatar ar posture={room.posture} rakat={room.rakat} total={room.totalRakats} />,
+        status: roomQ.isError ? "Sync interrupted…" : !currentVerse ? "Waiting for imam…" : undefined,
+        activeLabel: audioEnabled && sharing && audioUrl ? "Prayer audio playing" : undefined,
+        actions: roomArActions,
+      }}
+    >
       <div className="mx-auto max-w-6xl px-4 md:px-8 py-8">
-        <div className="flex flex-wrap items-center gap-3 mb-6">
+        <div className="room-header room-overlay flex flex-wrap items-center gap-3 rounded-2xl mb-6">
           <Link href="/rooms" data-testid="link-rooms" className="text-muted-foreground hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
           <div>
             <h1 data-testid="text-room-name" className="font-display text-2xl md:text-3xl">{room.name}</h1>
@@ -176,7 +273,7 @@ export default function Room() {
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <span className="flex items-center gap-1.5 text-xs font-mono text-accent" data-testid="text-listeners"><Radio className="h-3.5 w-3.5 breathe" /> {room.activeListeners}</span>
-            <button data-testid="button-copy-code" className={btn} onClick={() => { navigator.clipboard?.writeText(room.code); toast({ title: "Code copied", description: room.code }); }}>
+            <button data-testid="button-copy-code" className={btn} onClick={() => { void copyText(room.code, "Code copied", room.code); }}>
               <span className="font-mono tracking-[0.2em]">{room.code}</span><Copy className="h-3.5 w-3.5" />
             </button>
             <button data-testid="button-show-qr" onClick={() => setShowQr(true)} className={btn} title="Show scannable QR code for congregants">
@@ -187,11 +284,11 @@ export default function Room() {
                 <button
                   data-testid="button-prayer-audio"
                   onClick={togglePrayerAudio}
-                  className={`${btn} ${audioPlaying ? "border-accent text-accent" : ""}`}
+                  className={`${btn} ${audioEnabled ? "border-accent text-accent" : ""}`}
                   title="Listen to synced Quran prayer recitation audio only"
                 >
-                  {audioPlaying ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                  {audioPlaying ? "Mute Audio" : "Prayer Audio"}
+                  {audioEnabled ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {audioEnabled ? "Mute Audio" : "Prayer Audio"}
                 </button>
                 <button
                   data-testid="button-share-audio"
@@ -225,40 +322,47 @@ export default function Room() {
 
         <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
           <div className="space-y-6">
-            <section className="relative arch border border-border/60 bg-card/40 px-5 md:px-12 pt-20 pb-10">
+            <section className="room-overlay relative arch border border-border/60 bg-card/40 px-5 md:px-12 pt-20 pb-10">
               <VerseDisplay verse={currentVerse} />
               {!currentVerse && <p className="text-center text-sm text-muted-foreground">Waiting for the imam to begin — ayah {room.verseKey}</p>}
               <p className="mt-8 text-center font-mono text-[10px] text-muted-foreground">synced {formatDistanceToNow(new Date(room.updatedAt), { addSuffix: true })}</p>
+              {roomQ.isError && (
+                <p className="mt-1 text-center font-mono text-[10px] text-accent" data-testid="text-room-sync-retrying">
+                  Live sync interrupted — retrying…
+                </p>
+              )}
             </section>
 
             <AnimatePresence>
               {leader && (
                 <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                  <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5 space-y-4">
+                  <div className="room-overlay rounded-2xl border border-primary/30 bg-primary/5 p-5 space-y-4">
                     <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-primary">Leader sync {update.isPending && <span className="breathe inline-block ml-2">sending</span>}</div>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <Select value={String(room.chapterId)} onValueChange={(v) => send({ chapterId: Number(v), verseNumber: 1 })}>
-                        <SelectTrigger data-testid="select-leader-chapter" className="w-[200px] rounded-full"><SelectValue /></SelectTrigger>
-                        <SelectContent className="max-h-72">{chapters.data?.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.id}. {c.nameSimple}</SelectItem>)}</SelectContent>
-                      </Select>
-                      <button data-testid="button-leader-prev-verse" className={btn} disabled={room.verseNumber <= 1} onClick={() => send({ verseNumber: room.verseNumber - 1 })}><ChevronLeft className="h-4 w-4" /></button>
-                      <span className="font-mono text-sm">Ayah {room.verseNumber}</span>
-                      <button data-testid="button-leader-next-verse" className={btn} onClick={() => send({ verseNumber: room.verseNumber + 1 })}><ChevronRight className="h-4 w-4" /></button>
-                    </div>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <button data-testid="button-leader-prev-rakat" className={btn} disabled={room.rakat <= 1} onClick={() => send({ rakat: room.rakat - 1, posture: "qiyam" })}>Rakat −</button>
-                      <span className="font-mono text-sm">{room.rakat} / {room.totalRakats}</span>
-                      <button data-testid="button-leader-next-rakat" className={btn} disabled={room.rakat >= room.totalRakats} onClick={() => send({ rakat: room.rakat + 1, posture: "qiyam" })}>Rakat +</button>
-                      <button data-testid="button-leader-toggle-total" className={btn} onClick={() => send({ totalRakats: room.totalRakats === 8 ? 20 : 8 })}>Switch to {room.totalRakats === 8 ? 20 : 8}</button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {POSTURE_ORDER.map((p: PrayerPosture) => (
-                        <button key={p} data-testid={`button-posture-${p}`} onClick={() => send({ posture: p })}
-                          className={`rounded-full px-3 py-1.5 text-xs transition-colors duration-500 ${room.posture === p ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}>
-                          {POSTURES[p].label}
-                        </button>
-                      ))}
-                    </div>
+                    <fieldset disabled={update.isPending} className="m-0 min-w-0 space-y-4 border-0 p-0">
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <Select disabled={update.isPending} value={String(room.chapterId)} onValueChange={(v) => send({ chapterId: Number(v), verseNumber: 1 })}>
+                          <SelectTrigger data-testid="select-leader-chapter" className="w-[200px] rounded-full"><SelectValue /></SelectTrigger>
+                          <SelectContent className="max-h-72">{chapters.data?.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.id}. {c.nameSimple}</SelectItem>)}</SelectContent>
+                        </Select>
+                        <button data-testid="button-leader-prev-verse" className={btn} disabled={room.verseNumber <= 1} onClick={() => send({ verseNumber: room.verseNumber - 1 })}><ChevronLeft className="h-4 w-4" /></button>
+                        <span className="font-mono text-sm">Ayah {room.verseNumber}</span>
+                        <button data-testid="button-leader-next-verse" className={btn} disabled={!lastVerse || room.verseNumber >= lastVerse} onClick={() => send({ verseNumber: room.verseNumber + 1 })}><ChevronRight className="h-4 w-4" /></button>
+                      </div>
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <button data-testid="button-leader-prev-rakat" className={btn} disabled={room.rakat <= 1} onClick={() => send({ rakat: room.rakat - 1, posture: "qiyam" })}>Rakat −</button>
+                        <span className="font-mono text-sm">{room.rakat} / {room.totalRakats}</span>
+                        <button data-testid="button-leader-next-rakat" className={btn} disabled={room.rakat >= room.totalRakats} onClick={() => send({ rakat: room.rakat + 1, posture: "qiyam" })}>Rakat +</button>
+                        <button data-testid="button-leader-toggle-total" className={btn} onClick={() => send({ totalRakats: room.totalRakats === 8 ? 20 : 8 })}>Switch to {room.totalRakats === 8 ? 20 : 8}</button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {POSTURE_ORDER.map((p: PrayerPosture) => (
+                          <button key={p} data-testid={`button-posture-${p}`} onClick={() => send({ posture: p })}
+                            className={`rounded-full px-3 py-1.5 text-xs transition-colors duration-500 ${room.posture === p ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}>
+                            {POSTURES[p].label}
+                          </button>
+                        ))}
+                      </div>
+                    </fieldset>
                   </div>
                 </motion.section>
               )}
@@ -266,9 +370,9 @@ export default function Room() {
           </div>
 
           <aside className="space-y-5">
-            <PosturePanel posture={room.posture} rakat={room.rakat} total={room.totalRakats} />
+            <div className="room-posture"><PosturePanel posture={room.posture} rakat={room.rakat} total={room.totalRakats} /></div>
 
-            <div className="rounded-2xl border border-border/70 bg-card/50 p-5">
+            <div className="room-overlay rounded-2xl border border-border/70 bg-card/50 p-5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="font-mono text-[11px] tracking-[0.2em] uppercase text-muted-foreground">Reflections · {room.verseKey}</span>
                 <span className="inline-flex items-center gap-1 text-[10px] text-accent" title="Hate speech, harassment, and calls for harm are automatically blocked">
@@ -603,8 +707,7 @@ export default function Room() {
               <button
                 data-testid="button-copy-invite-link"
                 onClick={() => {
-                  navigator.clipboard?.writeText(joinUrl);
-                  toast({ title: "Invite link copied", description: joinUrl });
+                  void copyText(joinUrl, "Invite link copied", joinUrl);
                 }}
                 className={`${btn} mt-4 w-full`}
               >
