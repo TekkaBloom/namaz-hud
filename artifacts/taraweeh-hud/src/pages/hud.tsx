@@ -141,7 +141,12 @@ export default function Hud() {
       const saved = localStorage.getItem("noor-solo-playlist");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (
+          Array.isArray(parsed) &&
+          parsed.every((id) => Number.isInteger(id) && id >= 1 && id <= 114)
+        ) {
+          return parsed;
+        }
       }
     } catch {
       // ignore invalid storage
@@ -226,6 +231,9 @@ export default function Hud() {
     stopDemo();
     goTo(c, n);
   };
+  const queueSolo = (number: number) => {
+    if (playlistIds.length) navigateVerse(playlistIds[(number - 1) % playlistIds.length], 1);
+  };
 
   // Prayer steps driven by PrayerType + Madhhab + Rakat
   const steps = useMemo(
@@ -241,6 +249,7 @@ export default function Hud() {
     setTotal(PRAYER_TYPES[nextType].defaultRakats);
     setRakat(1);
     setStepIndex(0);
+    if (prayerContext === "solo") queueSolo(1);
   };
 
   const handleMadhhabChange = (nextMadhhab: Madhhab) => {
@@ -255,16 +264,11 @@ export default function Hud() {
       const nextRakat = rakat + 1;
       setRakat(nextRakat);
       setStepIndex(0);
-      // In Solo mode with a Surah playlist, queue the next Surah in the playlist for the new rakat
-      if (prayerContext === "solo" && playlistIds.length > 0) {
-        const nextSurahId = playlistIds[(nextRakat - 1) % playlistIds.length];
-        if (nextSurahId && nextSurahId !== chapterId) {
-          goTo(nextSurahId, 1);
-        }
-      }
+      if (prayerContext === "solo") queueSolo(nextRakat);
     } else {
       setRakat(1);
       setStepIndex(0);
+      if (prayerContext === "solo") queueSolo(1);
     }
   };
   const advancePostureRef = useRef(advancePosture);
@@ -275,6 +279,7 @@ export default function Hud() {
   const resetPrayer = () => {
     setRakat(1);
     setStepIndex(0);
+    if (prayerContext === "solo") queueSolo(1);
   };
 
   // Demo audio
@@ -766,7 +771,11 @@ export default function Hud() {
                     <button
                       key={opt.value}
                       data-testid={`button-context-${opt.value}`}
-                      onClick={() => setPrayerContext(opt.value)}
+                      onClick={() => {
+                        const enteringSolo = opt.value === "solo" && prayerContext !== "solo";
+                        setPrayerContext(opt.value);
+                        if (enteringSolo) queueSolo(rakat);
+                      }}
                       className={`rounded-full py-1 text-[11px] font-medium transition-colors ${
                         prayerContext === opt.value
                           ? "bg-primary text-primary-foreground font-semibold"
@@ -813,7 +822,11 @@ export default function Hud() {
                         type="button"
                         onClick={() => {
                           setPlaylistIds(preset.chapterIds);
-                          goTo(preset.chapterIds[0], 1);
+                          const target =
+                            prayerContext === "solo"
+                              ? preset.chapterIds[(rakat - 1) % preset.chapterIds.length]
+                              : preset.chapterIds[0];
+                          if (target) navigateVerse(target, 1);
                           toast({ title: preset.name, description: preset.description });
                         }}
                         className="rounded-full border border-border/70 px-2 py-0.5 text-[10px] text-muted-foreground hover:text-primary hover:border-primary/50"
@@ -883,8 +896,10 @@ export default function Hud() {
                         key={n}
                         data-testid={`button-rakats-${n}`}
                         onClick={() => {
-                          setTotal(n);
-                          if (rakat > n) resetPrayer();
+                          if (n !== total) {
+                            setTotal(n);
+                            resetPrayer();
+                          }
                         }}
                         className={`flex-1 rounded-full py-1 transition-colors ${
                           total === n ? "bg-secondary text-primary font-semibold" : "text-muted-foreground"
