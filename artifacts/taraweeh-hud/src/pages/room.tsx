@@ -62,8 +62,16 @@ function RoomContent({ code }: { code: string }) {
     },
   });
   const createRef = useCreateReflection();
-  const ameen = useAppreciateReflection();
-  const reportRef = useReportReflection();
+  const ameen = useAppreciateReflection({
+    mutation: {
+      onError: () => toast({ title: "Could not send Ameen", description: "Please try again." }),
+    },
+  });
+  const reportRef = useReportReflection({
+    mutation: {
+      onError: () => toast({ title: "Report not submitted", description: "Please try again." }),
+    },
+  });
   const paygoodStatus = useGetPaygoodStatus();
   const paygoodDonate = useCreatePaygoodDonation();
   const [name, setName] = useState(() => localStorage.getItem("noor-name") ?? "");
