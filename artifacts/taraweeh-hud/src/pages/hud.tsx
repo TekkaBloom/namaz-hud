@@ -505,48 +505,50 @@ export default function Hud() {
     activeStep.posture === "taslim";
 
   return (
-    <Shell hideChrome={mosque}>
+    <Shell hideChrome={mosque} cameraEnabled>
       <audio ref={audioRef} data-testid="audio-demo" />
 
       {/* Main spatial HUD canvas: open upper view, simplified HUD writing anchored centre-bottom */}
       <div
-        className={`relative transition-colors duration-1000 flex flex-col justify-end ${
-          mosque ? "bg-[hsl(282_30%_3%/0.94)] min-h-[100dvh]" : "min-h-[calc(100dvh-64px)]"
+        className={`hud-canvas relative transition-colors duration-1000 flex flex-col justify-end ${
+          mosque ? "bg-[hsl(282_30%_3%/0.94)] min-h-[calc(100dvh-3.5rem)]" : "min-h-[calc(100dvh-64px)]"
         }`}
       >
         {/* Subtle top context strip (prayer type, school, active demo/mic status) */}
-        <div className="mx-auto w-full max-w-4xl px-4 pt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-primary" data-testid="badge-prayer-type">
-            {prayerInfo.shortLabel}
-          </span>
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1" data-testid="badge-madhhab">
-            {madhhabInfo.label}
-          </span>
-          {selectedTranslation && (
-            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1">
-              {selectedTranslation.label}
+        {!mosque && (
+          <div className="hud-context mx-auto w-full max-w-4xl px-4 pt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-muted-foreground">
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-primary" data-testid="badge-prayer-type">
+              {prayerInfo.shortLabel}
             </span>
-          )}
-          <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-accent" data-testid="badge-prayer-context">
-            {prayerContext === "congregation-loud"
-              ? "Congregation · Loud"
-              : prayerContext === "congregation-silent"
-                ? "Congregation · Silent"
-                : "Solo · Playlist"}
-          </span>
-          {demo && (
-            <button
-              onClick={stopDemo}
-              data-testid="button-stop-demo-pill"
-              className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-accent"
-            >
-              <Square className="h-3 w-3" /> Demo: {demo.title}
-            </button>
-          )}
-        </div>
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1" data-testid="badge-madhhab">
+              {madhhabInfo.label}
+            </span>
+            {selectedTranslation && (
+              <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1">
+                {selectedTranslation.label}
+              </span>
+            )}
+            <span className="rounded-full border border-border/60 bg-card/50 px-3 py-1 text-accent" data-testid="badge-prayer-context">
+              {prayerContext === "congregation-loud"
+                ? "Congregation · Loud"
+                : prayerContext === "congregation-silent"
+                  ? "Congregation · Silent"
+                  : "Solo · Playlist"}
+            </span>
+            {demo && (
+              <button
+                onClick={stopDemo}
+                data-testid="button-stop-demo-pill"
+                className="inline-flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 px-3 py-1 text-accent"
+              >
+                <Square className="h-3 w-3" /> Demo: {demo.title}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Flexible open upper space for uncluttered AR / Mosque HUD feel */}
-        <div className="flex-1" />
+        <div className="hud-open-space flex-1" />
 
         {/* CENTRE-BOTTOM HUD WRITING — rests lower, rises smoothly on hover */}
         <main className="mx-auto w-full max-w-3xl px-4 pb-8 lg:pb-2 lg:px-10">
@@ -559,7 +561,7 @@ export default function Hud() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.35 }}
               data-testid="banner-posture-cue"
-              className={`mb-2.5 rounded-2xl border px-4 py-2 text-center transition-colors duration-500 ${
+              className={`hud-cue mb-2.5 rounded-2xl border px-4 py-2 text-center transition-colors duration-500 ${
                 showDuaSpotlight
                   ? hudSurface === "clear"
                     ? "border-primary/45 bg-primary/5 backdrop-blur-[2px]"
@@ -621,7 +623,7 @@ export default function Hud() {
 
           {/* Simplified Arched Verse HUD — lowered by default, glides up on hover */}
           <section
-            className={`relative arch border px-5 md:px-10 pt-8 pb-5 transition-all duration-500 ease-out translate-y-6 hover:translate-y-0 focus-within:translate-y-0 ${
+            className={`hud-verse relative arch border px-5 md:px-10 pt-8 pb-5 transition-all duration-500 ease-out translate-y-6 hover:translate-y-0 focus-within:translate-y-0 ${
               mosque
                 ? "bg-transparent border-foreground/10"
                 : activeSurface.archClass
@@ -701,7 +703,7 @@ export default function Hud() {
             )}
           </section>
         </main>
-        <div className="pb-16 lg:pb-0">
+        <div className="hud-avatar pb-16 lg:pb-0">
           <PostureCornerAvatar
             posture={activeStep.posture}
             rakat={rakat}
