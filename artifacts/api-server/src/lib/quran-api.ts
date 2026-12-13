@@ -245,7 +245,7 @@ const OAUTH_API_BASE = "https://apis.quran.foundation/content/api/v4";
 const OAUTH_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
 const AUDIO_CDN_BASE = "https://verses.quran.com/";
 const TRANSLATION_ID = 20; // Saheeh International
-const TRANSLITERATION_ID = 57; // Quran Foundation Official Phonetic Transliteration
+export const TRANSLITERATION_ID = 57; // Quran Foundation Official Phonetic Transliteration
 const RECITATION_ID = 7; // Mishary Rashid Alafasy
 
 let cachedOAuthToken: { token: string; expiresAt: number } | null = null;
@@ -485,11 +485,14 @@ export async function getChapterVerses(
 
   const chapters = await getChapters();
   const chapter = chapters.find((c) => c.id === chapterId);
-  const chapterName = chapter?.nameSimple ?? `Surah ${chapterId}`;
-  const chapterNameArabic = chapter?.nameArabic ?? "";
+  if (!chapter || !Number.isInteger(chapter.versesCount) || chapter.versesCount < 1) {
+    throw new Error(`Missing chapter metadata: ${chapterId}`);
+  }
+  const chapterName = chapter.nameSimple;
+  const chapterNameArabic = chapter.nameArabic;
   const chapterTheme =
     CHAPTER_THEMES[chapterId] ??
-    `${chapter?.translatedName ?? chapterName} — Reflection & Guidance`;
+    `${chapter.translatedName} — Reflection & Guidance`;
 
   interface RawVersesResponse {
     verses: Array<{
@@ -504,19 +507,30 @@ export async function getChapterVerses(
     }>;
   }
 
-  const translationIds =
-    translationId === TRANSLITERATION_ID
-      ? String(translationId)
-      : `${translationId},${TRANSLITERATION_ID}`;
+  const rows: RawVersesResponse["verses"] = [];
+  const pageSize = 50;
+  for (let page = 1; rows.length < chapter.versesCount; page++) {
+    const raw = await fetchQuranApi<RawVersesResponse>(
+      `/verses/by_chapter/${chapterId}?language=en&words=false&translations=${translationId},${TRANSLITERATION_ID}&audio=${RECITATION_ID}&fields=text_uthmani,text_imlaei_simple&per_page=${pageSize}&page=${page}`,
+    );
+    if (
+      !raw.verses.length ||
+      rows.length + raw.verses.length > chapter.versesCount ||
+      raw.verses.some(
+        (v, i) =>
+          v.verse_number !== rows.length + i + 1 ||
+          v.verse_key !== `${chapterId}:${v.verse_number}`,
+      )
+    ) {
+      throw new Error(`Unexpected verses for chapter ${chapterId} page ${page}`);
+    }
+    rows.push(...raw.verses);
+  }
 
-  // Fetch up to 50 verses per call (covers Al-Fatiha, Al-Mulk, Al-Qadr, Al-Ikhlas, and opening of longer surahs cleanly)
-  const raw = await fetchQuranApi<RawVersesResponse>(
-    `/verses/by_chapter/${chapterId}?language=en&words=false&translations=${translationIds}&audio=${RECITATION_ID}&fields=text_uthmani,text_imlaei_simple&per_page=50`,
-  );
-
-  const verses: QuranVerseDto[] = raw.verses.map((v) => {
-    const trObj =
-      v.translations?.find((t) => t.resource_id === translationId) ?? v.translations?.[0];
+  const verses: QuranVerseDto[] = rows.map((v) => {
+    const trObj = v.translations?.find(
+      (t) => t.resource_id === translationId && t.resource_id !== TRANSLITERATION_ID,
+    );
     const translitObj = v.translations?.find((t) => t.resource_id === TRANSLITERATION_ID);
     return {
       id: v.id,
@@ -542,50 +556,7 @@ export async function getChapterVerses(
 export async function getSingleVerse(chapterId: number, verseNumber: number): Promise<QuranVerseDto | null> {
   try {
     const verses = await getChapterVerses(chapterId);
-    const found = verses.find((v) => v.verseNumber === verseNumber);
-    if (found) return found;
-
-    // For verses beyond 50 in long surahs (e.g. 2:285), fetch directly by verse key
-    const chapters = await getChapters();
-    const chapter = chapters.find((c) => c.id === chapterId);
-    const verseKey = `${chapterId}:${verseNumber}`;
-
-    interface RawSingleVerseResponse {
-      verse: {
-        id: number;
-        verse_number: number;
-        verse_key: string;
-        juz_number: number;
-        text_uthmani?: string;
-        text_imlaei_simple?: string;
-        translations?: Array<{ resource_id: number; text: string }>;
-        audio?: { url?: string };
-      };
-    }
-
-    const raw = await fetchQuranApi<RawSingleVerseResponse>(
-      `/verses/by_key/${verseKey}?language=en&words=false&translations=${TRANSLATION_ID},${TRANSLITERATION_ID}&audio=${RECITATION_ID}&fields=text_uthmani,text_imlaei_simple`,
-    );
-
-    const v = raw.verse;
-    const trObj =
-      v.translations?.find((t) => t.resource_id === TRANSLATION_ID) ?? v.translations?.[0];
-    const translitObj = v.translations?.find((t) => t.resource_id === TRANSLITERATION_ID);
-    return {
-      id: v.id,
-      verseKey: v.verse_key,
-      chapterId,
-      chapterName: chapter?.nameSimple ?? `Surah ${chapterId}`,
-      chapterNameArabic: chapter?.nameArabic ?? "",
-      verseNumber: v.verse_number,
-      juzNumber: v.juz_number,
-      textUthmani: v.text_uthmani ?? "",
-      textSimple: v.text_imlaei_simple ?? normalizeArabic(v.text_uthmani ?? ""),
-      transliteration: translitObj ? cleanTranslationHtml(translitObj.text) : null,
-      translation: cleanTranslationHtml(trObj?.text ?? ""),
-      theme: CHAPTER_THEMES[chapterId] ?? `${chapter?.translatedName ?? `Surah ${chapterId}`} — Reflection`,
-      audioUrl: resolveAudioUrl(v.audio?.url),
-    };
+    return verses[verseNumber - 1] ?? null;
   } catch (err) {
     logger.warn({ err, chapterId, verseNumber }, "Failed to fetch single verse");
     return null;
@@ -691,7 +662,7 @@ export async function matchArabicRecitation(params: {
         const vNum = Number(vNumStr);
         if (!Number.isNaN(cid) && !Number.isNaN(vNum)) {
           const verses = await getChapterVerses(cid);
-          const found = verses.find((v) => v.verseNumber === vNum) ?? (await getSingleVerse(cid, vNum));
+          const found = verses.find((v) => v.verseNumber === vNum);
           if (found) {
             bestVerse = found;
             bestScore = 0.78;

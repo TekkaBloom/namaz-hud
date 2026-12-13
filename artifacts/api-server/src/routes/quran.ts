@@ -6,6 +6,7 @@ import {
 } from "@workspace/api-zod";
 import {
   DEMO_PRESETS,
+  TRANSLITERATION_ID,
   TRANSLATION_OPTIONS,
   getChapters,
   getChapterVerses,
@@ -57,7 +58,7 @@ router.get("/quran/chapters/:chapterId/translations/:translationId", async (req,
     chapterId: Number(req.params.chapterId),
     translationId: Number(req.params.translationId),
   });
-  if (!parsed.success) {
+  if (!parsed.success || parsed.data.translationId === TRANSLITERATION_ID) {
     res.status(400).json({ error: "Invalid chapterId or translationId" });
     return;
   }
