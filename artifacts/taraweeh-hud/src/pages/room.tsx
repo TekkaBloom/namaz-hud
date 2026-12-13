@@ -213,10 +213,10 @@ function RoomContent({ code }: { code: string }) {
   };
 
   return (
-    <Shell>
+    <Shell cameraEnabled>
       <audio ref={audioRef} />
       <div className="mx-auto max-w-6xl px-4 md:px-8 py-8">
-        <div className="flex flex-wrap items-center gap-3 mb-6">
+        <div className="room-header room-overlay flex flex-wrap items-center gap-3 rounded-2xl mb-6">
           <Link href="/rooms" data-testid="link-rooms" className="text-muted-foreground hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
           <div>
             <h1 data-testid="text-room-name" className="font-display text-2xl md:text-3xl">{room.name}</h1>
@@ -273,7 +273,7 @@ function RoomContent({ code }: { code: string }) {
 
         <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
           <div className="space-y-6">
-            <section className="relative arch border border-border/60 bg-card/40 px-5 md:px-12 pt-20 pb-10">
+            <section className="room-overlay relative arch border border-border/60 bg-card/40 px-5 md:px-12 pt-20 pb-10">
               <VerseDisplay verse={currentVerse} />
               {!currentVerse && <p className="text-center text-sm text-muted-foreground">Waiting for the imam to begin — ayah {room.verseKey}</p>}
               <p className="mt-8 text-center font-mono text-[10px] text-muted-foreground">synced {formatDistanceToNow(new Date(room.updatedAt), { addSuffix: true })}</p>
@@ -287,7 +287,7 @@ function RoomContent({ code }: { code: string }) {
             <AnimatePresence>
               {leader && (
                 <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                  <div className="rounded-2xl border border-primary/30 bg-primary/5 p-5 space-y-4">
+                  <div className="room-overlay rounded-2xl border border-primary/30 bg-primary/5 p-5 space-y-4">
                     <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-primary">Leader sync {update.isPending && <span className="breathe inline-block ml-2">sending</span>}</div>
                     <fieldset disabled={update.isPending} className="m-0 min-w-0 space-y-4 border-0 p-0">
                       <div className="flex flex-wrap gap-2 items-center">
@@ -321,9 +321,9 @@ function RoomContent({ code }: { code: string }) {
           </div>
 
           <aside className="space-y-5">
-            <PosturePanel posture={room.posture} rakat={room.rakat} total={room.totalRakats} />
+            <div className="room-posture"><PosturePanel posture={room.posture} rakat={room.rakat} total={room.totalRakats} /></div>
 
-            <div className="rounded-2xl border border-border/70 bg-card/50 p-5">
+            <div className="room-overlay rounded-2xl border border-border/70 bg-card/50 p-5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="font-mono text-[11px] tracking-[0.2em] uppercase text-muted-foreground">Reflections · {room.verseKey}</span>
                 <span className="inline-flex items-center gap-1 text-[10px] text-accent" title="Hate speech, harassment, and calls for harm are automatically blocked">
