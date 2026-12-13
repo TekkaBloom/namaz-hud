@@ -834,6 +834,7 @@ export default function Hud() {
                 <button
                   type="button"
                   data-testid="button-screen-awake"
+                  aria-label="Keep screen awake"
                   aria-pressed={screenAwake.enabled}
                   disabled={!screenAwake.supported}
                   onClick={screenAwake.toggle}
