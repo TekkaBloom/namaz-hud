@@ -621,7 +621,7 @@ export default function Hud() {
         <div className="hud-open-space flex-1" />
 
         {/* CENTRE-BOTTOM HUD WRITING — rests lower, rises smoothly on hover */}
-        <main className="mx-auto w-full max-w-3xl px-4 pb-8 lg:pb-2 lg:px-10">
+        <main className="hud-writing mx-auto w-full max-w-3xl px-4 pb-8 lg:pb-2 lg:px-10">
           {/* Active posture / dua / hand-gesture cue banner */}
           <AnimatePresence mode="wait">
             <motion.div
@@ -749,7 +749,7 @@ export default function Hud() {
             )}
 
             {/* Minimal verse navigation */}
-            <div className="mt-6 flex items-center justify-center gap-2.5">
+            <div className="hud-verse-nav mt-6 flex items-center justify-center gap-2.5">
               <button
                 data-testid="button-prev-verse"
                 disabled={!verse || index <= 0}

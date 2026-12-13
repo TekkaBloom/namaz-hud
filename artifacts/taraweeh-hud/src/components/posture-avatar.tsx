@@ -233,7 +233,7 @@ export function PostureCornerAvatar({
       }`}
     >
       {/* Rakat count + Male / Female toggle */}
-      <div className="flex items-center justify-between gap-1 mb-1.5">
+      <div className="avatar-meta flex items-center justify-between gap-1 mb-1.5">
         <span
           className="font-mono text-[10px] tracking-[0.12em] uppercase text-primary font-semibold whitespace-nowrap truncate"
           data-testid="avatar-rakat-count"
@@ -270,7 +270,7 @@ export function PostureCornerAvatar({
         onClick={onAdvance}
         disabled={!onAdvance}
         title={onAdvance ? "Tap to advance to next prayer movement" : `${labelOverride ?? info.label}`}
-        className="w-full flex flex-col items-center rounded-xl bg-background/40 border border-border/50 py-1.5 px-2 transition-colors hover:border-primary/40 disabled:cursor-default"
+        className="avatar-advance w-full flex flex-col items-center rounded-xl bg-background/40 border border-border/50 py-1.5 px-2 transition-colors hover:border-primary/40 disabled:cursor-default"
       >
         <AnimatePresence mode="wait">
           <motion.div
