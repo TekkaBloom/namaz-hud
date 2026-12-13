@@ -494,7 +494,7 @@ export default function Hud() {
   };
 
   const pillBtn =
-    "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
+    "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-2.5 sm:px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
 
   const showDuaSpotlight =
     prayerType === "janazah" ||
@@ -549,7 +549,7 @@ export default function Hud() {
         <div className="flex-1" />
 
         {/* CENTRE-BOTTOM HUD WRITING — rests lower, rises smoothly on hover */}
-        <main className="mx-auto w-full max-w-3xl px-4 pb-24 sm:pb-2 lg:px-10">
+        <main className="mx-auto w-full max-w-3xl px-4 pb-8 lg:pb-2 lg:px-10">
           {/* Active posture / dua / hand-gesture cue banner */}
           <AnimatePresence mode="wait">
             <motion.div
@@ -701,24 +701,24 @@ export default function Hud() {
             )}
           </section>
         </main>
+        <div className="pb-16 lg:pb-0">
+          <PostureCornerAvatar
+            posture={activeStep.posture}
+            rakat={rakat}
+            total={total}
+            labelOverride={activeStep.label}
+            cueOverride={activeStep.cue}
+            rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
+            handStyle={madhhabInfo.handStyle}
+            surface={hudSurface}
+            onAdvance={advancePosture}
+            compact={mosque}
+          />
+        </div>
       </div>
 
-      {/* BOTTOM-LEFT: Male/Female Prayer Posture & Rakat Corner Avatar */}
-      <PostureCornerAvatar
-        posture={activeStep.posture}
-        rakat={rakat}
-        total={total}
-        labelOverride={activeStep.label}
-        cueOverride={activeStep.cue}
-        rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
-        handStyle={madhhabInfo.handStyle}
-        surface={hudSurface}
-        onAdvance={advancePosture}
-        compact={mosque}
-      />
-
       {/* BOTTOM-RIGHT: Settings & Quick Controls Corner Dock */}
-      <div className="fixed bottom-3 right-3 z-40 flex flex-col items-end gap-2">
+      <div className="fixed bottom-3 right-3 z-40 flex max-w-[calc(100vw-24px)] flex-col items-end gap-2">
         <AnimatePresence>
           {settingsOpen && (
             <motion.div

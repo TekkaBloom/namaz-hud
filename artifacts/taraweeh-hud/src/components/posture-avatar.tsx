@@ -224,7 +224,11 @@ export function PostureCornerAvatar({
   return (
     <div
       data-testid="widget-posture-avatar"
-      className={`fixed bottom-3 left-3 z-40 rounded-2xl border transition-all duration-500 ${AVATAR_SURFACE[surface]} ${
+      className={`${
+        onAdvance
+          ? "relative mx-auto mt-3 sm:fixed sm:bottom-3 sm:left-3 sm:z-40"
+          : "relative mx-auto my-3 lg:fixed lg:bottom-3 lg:left-3 lg:z-40"
+      } rounded-2xl border transition-all duration-500 ${AVATAR_SURFACE[surface]} ${
         compact ? "p-2.5 w-[156px]" : "p-2.5 w-[172px]"
       }`}
     >
