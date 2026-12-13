@@ -574,9 +574,106 @@ export default function Hud() {
     activeStep.posture === "tashahhud" ||
     activeStep.posture === "taslim";
 
+  const renderAvatar = (ar = false) => (
+    <PostureCornerAvatar
+      ar={ar}
+      posture={activeStep.posture}
+      rakat={rakat}
+      total={total}
+      labelOverride={activeStep.label}
+      cueOverride={activeStep.cue}
+      rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
+      handStyle={madhhabInfo.handStyle}
+      surface={hudSurface}
+      onAdvance={advancePosture}
+      compact={mosque}
+    />
+  );
+
+  const arActions = (
+    <>
+      <button
+        type="button"
+        data-testid="button-prev-verse"
+        disabled={!verse || index <= 0}
+        onClick={() => navigateVerse(chapterId, index)}
+        className="ar-action"
+        aria-label="Previous ayah"
+      >
+        <ChevronLeft /> Previous
+      </button>
+      <button
+        type="button"
+        data-testid="button-next-verse"
+        disabled={!verses || index >= verses.length - 1}
+        onClick={() => navigateVerse(chapterId, index + 2)}
+        className="ar-action"
+        aria-label="Next ayah"
+      >
+        <ChevronRight /> Next
+      </button>
+      <button
+        type="button"
+        data-testid="button-bookmark"
+        disabled={!verse || createBookmark.isPending}
+        onClick={bookmark}
+        className="ar-action"
+      >
+        <Bookmark /> Save
+      </button>
+      <button
+        type="button"
+        data-testid="button-mic"
+        onClick={listening ? stopListening : startListening}
+        className="ar-action"
+        aria-label={listening ? "Stop listening" : "Listen"}
+      >
+        {listening ? <MicOff /> : <Mic />} {listening ? "Stop mic" : "Listen"}
+      </button>
+      <button
+        type="button"
+        data-testid="button-quick-demo"
+        onClick={() => {
+          if (demo) stopDemo();
+          else if (presets.data?.length) startDemo(presets.data[0]);
+        }}
+        disabled={!demo && !presets.data?.length}
+        className="ar-action"
+      >
+        {demo ? <Square /> : <Play />} {demo ? "Stop demo" : "Demo"}
+      </button>
+      <button
+        type="button"
+        data-testid="button-mosque-mode"
+        onClick={mosque ? exitImmersive : enterImmersive}
+        className="ar-action"
+        aria-pressed={mosque}
+      >
+        {mosque ? <Minimize /> : <Maximize />} {mosque ? "Exit immersive" : "Immersive"}
+      </button>
+    </>
+  );
+
   return (
-    <Shell hideChrome={mosque} cameraEnabled>
-      <audio ref={audioRef} data-testid="audio-demo" />
+    <Shell
+      hideChrome={mosque}
+      media={<audio ref={audioRef} data-testid="audio-demo" />}
+      ar={{
+        verse,
+        avatar: renderAvatar(true),
+        textScale,
+        rtl: selectedTranslation?.rtl,
+        activeLabel: listening ? "Microphone listening" : demo ? "Recitation demo playing" : undefined,
+        status: !verse
+          ? quran.failed
+            ? "Verse unavailable"
+            : "Loading verse…"
+          : quran.offline
+            ? "Offline"
+            : undefined,
+        actions: arActions,
+      }}
+    >
 
       {/* Main spatial HUD canvas: open upper view, simplified HUD writing anchored centre-bottom */}
       <div
@@ -801,20 +898,7 @@ export default function Hud() {
             )}
           </section>
         </main>
-        <div className="hud-avatar pb-16 lg:pb-0">
-          <PostureCornerAvatar
-            posture={activeStep.posture}
-            rakat={rakat}
-            total={total}
-            labelOverride={activeStep.label}
-            cueOverride={activeStep.cue}
-            rakatLabelOverride={prayerType === "janazah" ? `Step ${stepIndex + 1}/${steps.length}` : undefined}
-            handStyle={madhhabInfo.handStyle}
-            surface={hudSurface}
-            onAdvance={advancePosture}
-            compact={mosque}
-          />
-        </div>
+        <div className="hud-avatar pb-16 lg:pb-0">{renderAvatar()}</div>
       </div>
 
       {/* BOTTOM-RIGHT: Settings & Quick Controls Corner Dock */}

@@ -4,6 +4,7 @@ import { Link, useLocation } from "wouter";
 import { useGetQuranApiStatus } from "@workspace/api-client-react";
 import { BookMarked, Moon, Users } from "lucide-react";
 import { CameraControls } from "@/components/camera-controls";
+import { ArOverlay, type ArContent } from "@/components/ar-overlay";
 import { useCamera } from "@/hooks/use-camera";
 
 const NAV = [
@@ -31,30 +32,25 @@ export function ApiAttribution({ compact = false }: { compact?: boolean }) {
 export function Shell({
   children,
   hideChrome = false,
-  cameraEnabled = false,
+  ar,
+  media,
 }: {
   children: ReactNode;
   hideChrome?: boolean;
-  cameraEnabled?: boolean;
+  ar?: ArContent;
+  media?: ReactNode;
 }) {
   const [loc] = useLocation();
+  const cameraEnabled = !!ar;
   const camera = useCamera(cameraEnabled);
   const [brightness, setBrightness] = useState(90);
   const [opacity, setOpacity] = useState(65);
   const live = cameraEnabled && camera.state === "live";
-  const cameraControls = cameraEnabled ? (
-    <CameraControls
-      camera={camera}
-      brightness={brightness}
-      opacity={opacity}
-      onBrightness={setBrightness}
-      onOpacity={setOpacity}
-    />
-  ) : null;
+  const cameraControls = cameraEnabled && !live ? <CameraControls camera={camera} /> : null;
 
   return (
     <div
-      className="min-h-[100dvh] flex flex-col isolate"
+      className={live ? "fixed inset-0 isolate overflow-hidden" : "min-h-[100dvh] flex flex-col isolate"}
       data-camera={live ? "live" : undefined}
       style={{ "--hud-alpha": opacity / 100 } as CSSProperties}
     >
@@ -70,10 +66,10 @@ export function Shell({
             className="h-full w-full object-cover"
             style={{ filter: `brightness(${brightness}%)` }}
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/40" />
+          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/60" />
         </div>
       )}
-      {!hideChrome && (
+      {!hideChrome && !live && (
         <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-md">
           <div className="mx-auto max-w-6xl px-2 sm:px-4 md:px-8 h-16 flex items-center gap-2 sm:gap-4">
             <Link href="/" data-testid="link-home" className="flex items-baseline gap-1.5 shrink-0">
@@ -98,13 +94,25 @@ export function Shell({
           </div>
         </header>
       )}
-      {hideChrome && cameraEnabled && (
+      {hideChrome && cameraEnabled && !live && (
         <div className="fixed right-3 top-3 z-50 max-w-[calc(100vw-24px)] rounded-full bg-background/85 p-1">
           {cameraControls}
         </div>
       )}
-      <main className={`flex-1 ${hideChrome && cameraEnabled ? "pt-14" : ""}`}>{children}</main>
-      {!hideChrome && (
+      {media}
+      {live && ar ? (
+        <ArOverlay
+          content={ar}
+          camera={camera}
+          brightness={brightness}
+          opacity={opacity}
+          onBrightness={setBrightness}
+          onOpacity={setOpacity}
+        />
+      ) : (
+        <main className={`flex-1 ${hideChrome && cameraEnabled ? "pt-14" : ""}`}>{children}</main>
+      )}
+      {!hideChrome && !live && (
         <footer className="border-t border-border/50 py-5">
           <div className="mx-auto max-w-6xl px-4 md:px-8 flex flex-col sm:flex-row gap-2 justify-between">
             <ApiAttribution />

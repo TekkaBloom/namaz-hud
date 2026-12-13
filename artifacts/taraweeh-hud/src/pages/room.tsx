@@ -212,9 +212,58 @@ function RoomContent({ code }: { code: string }) {
     });
   };
 
+  const roomArActions = (
+    <>
+      {sharing && (
+        <button
+          type="button"
+          data-testid="button-prayer-audio"
+          onClick={togglePrayerAudio}
+          className="ar-action"
+          title="Listen to synced Quran prayer recitation audio only"
+        >
+          {audioEnabled ? <VolumeX /> : <Volume2 />}
+          {audioEnabled ? "Mute audio" : "Prayer audio"}
+        </button>
+      )}
+      {leader && (
+        <>
+          <button
+            type="button"
+            data-testid="button-leader-prev-verse"
+            className="ar-action"
+            disabled={update.isPending || room.verseNumber <= 1}
+            onClick={() => send({ verseNumber: room.verseNumber - 1 })}
+            aria-label="Previous ayah"
+          >
+            <ChevronLeft /> Previous
+          </button>
+          <button
+            type="button"
+            data-testid="button-leader-next-verse"
+            className="ar-action"
+            disabled={update.isPending || !lastVerse || room.verseNumber >= lastVerse}
+            onClick={() => send({ verseNumber: room.verseNumber + 1 })}
+            aria-label="Next ayah"
+          >
+            <ChevronRight /> Next
+          </button>
+        </>
+      )}
+    </>
+  );
+
   return (
-    <Shell cameraEnabled>
-      <audio ref={audioRef} />
+    <Shell
+      media={<audio ref={audioRef} />}
+      ar={{
+        verse: currentVerse,
+        avatar: <PostureCornerAvatar ar posture={room.posture} rakat={room.rakat} total={room.totalRakats} />,
+        status: roomQ.isError ? "Sync interrupted…" : !currentVerse ? "Waiting for imam…" : undefined,
+        activeLabel: audioEnabled && sharing && audioUrl ? "Prayer audio playing" : undefined,
+        actions: roomArActions,
+      }}
+    >
       <div className="mx-auto max-w-6xl px-4 md:px-8 py-8">
         <div className="room-header room-overlay flex flex-wrap items-center gap-3 rounded-2xl mb-6">
           <Link href="/rooms" data-testid="link-rooms" className="text-muted-foreground hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
