@@ -391,3 +391,86 @@ body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index
 .breathe { animation: breathe 2.6s ease-in-out infinite; }
 .mosque-mode { --background: 282 30% 3%; }
 .mosque-mode body, body.mosque { background: hsl(282 30% 3%); }
+
+[data-camera='live'] .hud-canvas {
+  background: transparent;
+  padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+}
+
+[data-camera='live'] .hud-verse,
+[data-camera='live'] .hud-cue,
+[data-camera='live'] .hud-context > *,
+[data-camera='live'] [data-testid='widget-posture-avatar'],
+[data-camera='live'] .room-overlay,
+[data-camera='live'] .room-posture > * {
+  background-color: hsl(var(--background) / var(--hud-alpha));
+  border-color: hsl(var(--border) / 0.78);
+  box-shadow: 0 10px 34px hsl(282 30% 3% / 0.20);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+[data-camera='live'] .hud-verse {
+  translate: none;
+  transform: none;
+}
+
+[data-camera='live'] .hud-verse .text-muted-foreground,
+[data-camera='live'] .hud-cue .text-muted-foreground,
+[data-camera='live'] .hud-context,
+[data-camera='live'] .room-overlay .text-muted-foreground {
+  color: hsl(38 24% 80%);
+}
+
+[data-camera='live'] .hud-context > * {
+  background-color: hsl(var(--background) / calc(var(--hud-alpha) - 0.08));
+}
+
+@media (max-width: 767px) {
+  [data-camera='live'] [data-testid='widget-posture-avatar'] {
+    position: relative;
+    inset: auto;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  header .camera-controls {
+    position: static;
+  }
+
+  header .camera-panel {
+    right: 12px;
+    top: calc(100% + 6px);
+  }
+}
+
+[data-camera='live'] .hud-open-space {
+  min-height: 12dvh;
+}
+
+[data-camera='live'] .hud-avatar {
+  padding-bottom: 0;
+}
+
+[data-camera='live'] .room-header {
+  padding: 0.75rem;
+}
+
+@media (max-height: 540px) {
+  .hud-canvas [data-testid='widget-posture-avatar'] {
+    position: relative;
+    inset: auto;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .hud-canvas .hud-avatar {
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+
+  [data-camera='live'] .hud-canvas .hud-avatar {
+    padding-bottom: 0;
+  }
+}
