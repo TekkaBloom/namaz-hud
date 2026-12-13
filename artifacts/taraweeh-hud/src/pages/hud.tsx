@@ -48,6 +48,7 @@ import {
 } from "@/lib/prayer";
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useScreenAwake } from "@/hooks/use-screen-awake";
 
 type SR = {
   lang: string;
@@ -167,6 +168,7 @@ export default function Hud() {
   });
   const [lastSpokenCue, setLastSpokenCue] = useState<string | null>(null);
 
+  const screenAwake = useScreenAwake();
   const [mosque, setMosque] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const immersiveFullscreen = useRef(false);
@@ -570,6 +572,13 @@ export default function Hud() {
 
   const pillBtn =
     "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/85 backdrop-blur-md px-2.5 sm:px-3.5 py-2 text-xs font-medium transition-all duration-300 hover:border-primary/60 hover:text-primary disabled:opacity-40 shadow-lg";
+  const screenAwakeStatus = !screenAwake.supported
+    ? "Unsupported"
+    : !screenAwake.enabled
+      ? "Off"
+      : screenAwake.active
+        ? "On"
+        : "Paused";
 
   const showDuaSpotlight =
     prayerType === "janazah" ||
@@ -816,6 +825,25 @@ export default function Hud() {
                   aria-label="Close settings"
                 >
                   <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Keep Screen Awake */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/40 px-3 py-2">
+                <span className="text-xs text-foreground/85">Keep screen awake</span>
+                <button
+                  type="button"
+                  data-testid="button-screen-awake"
+                  aria-pressed={screenAwake.enabled}
+                  disabled={!screenAwake.supported}
+                  onClick={screenAwake.toggle}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-45 ${
+                    screenAwake.enabled
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  {screenAwakeStatus}
                 </button>
               </div>
 
