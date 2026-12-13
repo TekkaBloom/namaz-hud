@@ -154,18 +154,30 @@ function RoomContent({ code }: { code: string }) {
     setAudioEnabled(true);
   };
 
+  const copyText = async (text: string, title: string, description: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title, description });
+    } catch {
+      toast({ title: "Could not copy automatically", description: text });
+    }
+  };
+
   const sharePrayerAudio = async () => {
     const shareText = `Join ${room.name} (${room.masjidLocation}, ${room.country}) on NoorHUD — live synced prayer audio only (Ayah ${room.verseKey}, Rakat ${room.rakat}/${room.totalRakats}).`;
     if (navigator.share) {
       try {
         await navigator.share({ title: room.name, text: shareText, url: joinUrl });
         return;
-      } catch {
-        // user cancelled share sheet
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
       }
     }
-    navigator.clipboard?.writeText(`${shareText} ${joinUrl}`);
-    toast({ title: "Prayer audio invite copied", description: "Share with friends or your local/international community." });
+    await copyText(
+      `${shareText} ${joinUrl}`,
+      "Prayer audio invite copied",
+      "Share with friends or your local/international community.",
+    );
   };
 
   const donationHost = (() => {
@@ -204,7 +216,7 @@ function RoomContent({ code }: { code: string }) {
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <span className="flex items-center gap-1.5 text-xs font-mono text-accent" data-testid="text-listeners"><Radio className="h-3.5 w-3.5 breathe" /> {room.activeListeners}</span>
-            <button data-testid="button-copy-code" className={btn} onClick={() => { navigator.clipboard?.writeText(room.code); toast({ title: "Code copied", description: room.code }); }}>
+            <button data-testid="button-copy-code" className={btn} onClick={() => { void copyText(room.code, "Code copied", room.code); }}>
               <span className="font-mono tracking-[0.2em]">{room.code}</span><Copy className="h-3.5 w-3.5" />
             </button>
             <button data-testid="button-show-qr" onClick={() => setShowQr(true)} className={btn} title="Show scannable QR code for congregants">
@@ -638,8 +650,7 @@ function RoomContent({ code }: { code: string }) {
               <button
                 data-testid="button-copy-invite-link"
                 onClick={() => {
-                  navigator.clipboard?.writeText(joinUrl);
-                  toast({ title: "Invite link copied", description: joinUrl });
+                  void copyText(joinUrl, "Invite link copied", joinUrl);
                 }}
                 className={`${btn} mt-4 w-full`}
               >
