@@ -187,6 +187,7 @@ const AVATAR_SURFACE: Record<HudSurface, string> = {
 };
 
 export function PostureCornerAvatar({
+  ar = false,
   posture,
   rakat,
   total,
@@ -208,6 +209,7 @@ export function PostureCornerAvatar({
   surface?: HudSurface;
   onAdvance?: () => void;
   compact?: boolean;
+  ar?: boolean;
 }) {
   const [gender, setGender] = useState<AvatarGender>(() => {
     if (typeof window === "undefined") return "male";
@@ -220,6 +222,24 @@ export function PostureCornerAvatar({
   }, [gender]);
 
   const info = POSTURES[posture];
+
+  if (ar) {
+    return (
+      <button
+        type="button"
+        data-testid="widget-posture-avatar"
+        className="ar-avatar"
+        onClick={onAdvance ?? undefined}
+        disabled={!onAdvance}
+        aria-label={`${labelOverride ?? info.label}, ${rakatLabelOverride ?? `Rakat ${rakat}/${total}`}${onAdvance ? ', next movement' : ''}`}
+      >
+        <motion.span key={posture} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <PostureSilhouette posture={posture} gender={gender} handStyle={handStyle} />
+        </motion.span>
+        <span data-testid="avatar-rakat-count">{rakatLabelOverride ?? `Rakat ${rakat}/${total}`}</span>
+      </button>
+    );
+  }
 
   return (
     <div
