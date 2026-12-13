@@ -65,6 +65,18 @@ type SR = {
   onerror: ((e: { error: string }) => void) | null;
 };
 
+function releaseRecognition(rec: SR | null) {
+  if (!rec) return;
+  rec.onend = null;
+  rec.onresult = null;
+  rec.onerror = null;
+  try {
+    rec.stop();
+  } catch {
+    /* Already stopped. */
+  }
+}
+
 const TEXT_SCALES: { value: HudTextScale; label: string }[] = [
   { value: "sm", label: "S" },
   { value: "md", label: "M" },
@@ -217,6 +229,8 @@ export default function Hud() {
   const next = verses?.[index + 1];
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const recRef = useRef<SR | null>(null);
+  const matchVersion = useRef(0);
   const goTo = useCallback((c: number, n: number) => {
     setChapterId(c);
     setIndex(Math.max(0, n - 1));
@@ -228,6 +242,7 @@ export default function Hud() {
   }
 
   const navigateVerse = (c: number, n: number) => {
+    matchVersion.current++;
     stopDemo();
     goTo(c, n);
   };
@@ -326,21 +341,27 @@ export default function Hud() {
   };
 
   // Microphone
-  const recRef = useRef<SR | null>(null);
-  const lastSent = useRef(0);
+  const lastMatchAt = useRef(0);
   const ctxRef = useRef({ chapterId, verseNumber: verse?.verseNumber });
   ctxRef.current = { chapterId, verseNumber: verse?.verseNumber };
   const matchRef = useRef(match.mutate);
   matchRef.current = match.mutate;
-  const goToRef = useRef(goTo);
-  goToRef.current = goTo;
-
-  const stopListening = () => {
-    if (recRef.current?.onend) recRef.current.onend = null;
-    recRef.current?.stop();
+  const detachRecognition = useCallback(() => {
+    const rec = recRef.current;
     recRef.current = null;
+    matchVersion.current++;
+    releaseRecognition(rec);
+  }, []);
+  useEffect(() => detachRecognition, [detachRecognition]);
+
+  function stopListening() {
+    detachRecognition();
     setListening(false);
-  };
+    setTranscript("");
+    setConfidence(null);
+    setLastSpokenCue(null);
+  }
+
   const startListening = () => {
     const W = window as unknown as {
       SpeechRecognition?: new () => SR;
@@ -355,47 +376,53 @@ export default function Hud() {
       return;
     }
     stopDemo();
+    lastMatchAt.current = 0;
     const rec = new Ctor();
+    let lastCueIndex = -1;
     rec.lang = "ar-SA";
     rec.continuous = true;
     rec.interimResults = true;
     rec.onresult = (e) => {
-      let text = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript;
-      text = text.trim();
+      if (recRef.current !== rec) return;
+      const chunks: string[] = [];
+      for (let i = e.resultIndex; i < e.results.length; i++) chunks.push(e.results[i][0].transcript);
+      const text = chunks.join(" ").trim();
       setTranscript(text);
 
-      // Detect live spoken Imam transition cues (Allahu Akbar, Sami'Allahu liman hamidah, As-salamu alaykum)
       const norm = text
         .replace(/[\u064B-\u065F\u0670]/g, "")
         .replace(/[أإآٱ]/g, "ا");
       const now = Date.now();
-      if (now - lastSent.current > 1600) {
-        if (norm.includes("سمع الله لمن حمده")) {
-          lastSent.current = now;
+      const itidal = norm.includes("سمع الله لمن حمده");
+      const taslim = norm.includes("السلام عليكم");
+      const takbeer = norm.includes("الله اكبر");
+      if (itidal || taslim || takbeer) {
+        if (lastCueIndex === e.resultIndex) return;
+        lastCueIndex = e.resultIndex;
+        matchVersion.current++;
+        if (itidal) {
           const idx = stepsRef.current.findIndex((s) => s.posture === "itidal");
-          if (idx >= 0) setStepIndex(idx);
-          setLastSpokenCue("Heard: Sami'Allahu liman hamidah → I'tidal");
-          return;
-        }
-        if (norm.includes("السلام عليكم")) {
-          lastSent.current = now;
+          if (idx >= 0) {
+            setStepIndex(idx);
+            setLastSpokenCue("Heard: Sami'Allahu liman hamidah → I'tidal");
+          }
+        } else if (taslim) {
           const idx = stepsRef.current.findIndex((s) => s.posture === "taslim");
-          if (idx >= 0) setStepIndex(idx);
-          setLastSpokenCue("Heard: As-salamu alaykum → Taslim");
-          return;
-        }
-        if (norm.includes("الله اكبر")) {
-          lastSent.current = now;
+          if (idx >= 0) {
+            setStepIndex(idx);
+            setLastSpokenCue("Heard: As-salamu alaykum → Taslim");
+          }
+        } else {
           advancePostureRef.current();
           setLastSpokenCue("Heard: Allahu Akbar → Next movement");
-          return;
         }
+        return;
       }
 
-      if (text.split(/\s+/).length >= 3 && now - lastSent.current > 1800) {
-        lastSent.current = now;
+      if (text.split(/\s+/).length >= 3 && now - lastMatchAt.current > 1800) {
+        lastMatchAt.current = now;
         setLastSpokenCue(null);
+        const version = ++matchVersion.current;
         matchRef.current(
           {
             data: {
@@ -406,26 +433,33 @@ export default function Hud() {
           },
           {
             onSuccess: (r) => {
+              if (recRef.current !== rec || version !== matchVersion.current) return;
               setConfidence(r.confidence);
-              if (r.matched && r.verse) goToRef.current(r.verse.chapterId, r.verse.verseNumber);
+              if (r.matched && r.verse) goTo(r.verse.chapterId, r.verse.verseNumber);
             },
           },
         );
       }
     };
     rec.onerror = (e) => {
+      if (e.error === "no-speech") return;
       if (e.error === "not-allowed") {
         toast({ title: "Microphone blocked", description: "Allow mic access to follow the imam." });
-        setListening(false);
+      } else {
+        toast({
+          title: "Listening interrupted",
+          description: "Speech recognition hit a problem. Check the microphone, then tap Listen again.",
+        });
       }
+      stopListening();
     };
     rec.onend = () => {
-      if (recRef.current === rec) {
-        try {
-          rec.start();
-        } catch {
-          setListening(false);
-        }
+      if (recRef.current !== rec) return;
+      try {
+        lastCueIndex = -1;
+        rec.start();
+      } catch {
+        stopListening();
       }
     };
     recRef.current = rec;
@@ -433,12 +467,9 @@ export default function Hud() {
       rec.start();
       setListening(true);
     } catch {
-      setListening(false);
+      stopListening();
     }
   };
-  useEffect(() => () => {
-    recRef.current?.stop();
-  }, []);
 
   const bookmark = () => {
     if (!verse) return;
